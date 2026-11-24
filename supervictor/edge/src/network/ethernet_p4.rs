@@ -33,8 +33,62 @@ use crate::config::{EMAC_RX_FRAMES, EMAC_TX_FRAMES};
 
 pub use esp_hal::ethernet::Error;
 
-/// embassy-net driver over the EMAC.
-pub type EthDriver = Ethernet<'static, Async, LoggedPhy>;
+/// The EMAC as esp-hal drives it.
+type Emac = Ethernet<'static, Async, LoggedPhy>;
+
+/// embassy-net driver over the EMAC: esp-hal's, with transmit checksums
+/// computed in software.
+///
+/// esp-hal 1.2.2 tells the stack that the hardware inserts every checksum.
+/// On the P4 that held for small frames only (bench, 2026-11-24): a TCP SYN
+/// and an 8-byte UDP probe were answered, while anything over roughly 250
+/// bytes that needs a TCP or ICMP checksum never reached its peer, so a TLS
+/// ClientHello went unacknowledged until the socket timed out. DHCP survived
+/// because a zero UDP checksum is legal.
+pub struct EthDriver(Emac);
+
+impl embassy_net_driver::Driver for EthDriver {
+    type RxToken<'a>
+        = <Emac as embassy_net_driver::Driver>::RxToken<'a>
+    where
+        Self: 'a;
+    type TxToken<'a>
+        = <Emac as embassy_net_driver::Driver>::TxToken<'a>
+    where
+        Self: 'a;
+
+    fn receive(
+        &mut self,
+        cx: &mut core::task::Context<'_>,
+    ) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
+        embassy_net_driver::Driver::receive(&mut self.0, cx)
+    }
+
+    fn transmit(&mut self, cx: &mut core::task::Context<'_>) -> Option<Self::TxToken<'_>> {
+        embassy_net_driver::Driver::transmit(&mut self.0, cx)
+    }
+
+    fn link_state(&mut self, cx: &mut core::task::Context<'_>) -> embassy_net_driver::LinkState {
+        embassy_net_driver::Driver::link_state(&mut self.0, cx)
+    }
+
+    fn capabilities(&self) -> embassy_net_driver::Capabilities {
+        use embassy_net_driver::Checksum;
+        let mut caps = embassy_net_driver::Driver::capabilities(&self.0);
+        // Compute on transmit; receive verification stays with the MAC,
+        // whose driver already drops frames it flags.
+        caps.checksum.ipv4 = Checksum::Tx;
+        caps.checksum.tcp = Checksum::Tx;
+        caps.checksum.udp = Checksum::Tx;
+        caps.checksum.icmpv4 = Checksum::Tx;
+        caps.checksum.icmpv6 = Checksum::Tx;
+        caps
+    }
+
+    fn hardware_address(&self) -> embassy_net_driver::HardwareAddress {
+        embassy_net_driver::Driver::hardware_address(&self.0)
+    }
+}
 
 /// The generic Clause 22 PHY driver with its registers on the console: the
 /// id at init, and BMCR / BMSR / ANAR / ANLPAR whenever the link state
@@ -201,7 +255,7 @@ pub fn init(
 
     // 3. embassy-net with DHCP; it starts when the driver reports link-up.
     let (stack, runner) = embassy_net::new(
-        eth,
+        EthDriver(eth),
         Config::dhcpv4(Default::default()),
         NET_RESOURCES.init(StackResources::new()),
         seed,

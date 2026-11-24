@@ -8,6 +8,7 @@ cargo run --bin supervictor-embedded --features board-poe2 # ESP32-POE2 over Eth
 cargo run --bin supervictor-embedded --features wifi,chip-esp32   # WiFi fallback build (needs SSID/PASSWORD env)
 cargo run --bin supervictor-embedded --features wifi,chip-esp32c3 --target riscv32imc-unknown-none-elf   # ESP32-C3 (riscv)
 cargo run --bin supervictor-embedded --features wifi,chip-esp32s3 --target xtensa-esp32s3-none-elf      # ESP32-S3 (XIAO ESP32S3 Sense; USB-Serial-JTAG console; 144 KB heap, PSRAM unused)
+cargo run --bin supervictor-embedded --features board-p4-eth --target riscv32imafc-unknown-none-elf  # ESP32-P4 (Waveshare ESP32-P4-ETH; needs riscv32-esp-elf-gcc on PATH, partitions-p4.csv)
 cargo run --bin supervictor-desktop --features desktop     # Desktop mTLS test client
 
 # Host-side test/lint run from the REPO ROOT, not this dir — this dir's
@@ -86,7 +87,14 @@ block until reboot and still echoes it.
   `src/board/poe2.rs`; the driver/stack wiring in `src/network/ethernet.rs`.
   The EMAC driver is `ph-esp32-mac` pinned to the upstream merge commit of
   its esp-hal 1.1 port (photon-circus/ph-esp32-mac#5, stacked on the
-  MDIO-read fix #4); no release carries either yet.
+  MDIO-read fix #4); no release carries either yet. It builds and runs
+  against esp-hal 1.2 unchanged (poe-iso-rack-03, 2026-11-24).
+- `board-p4-eth` — the ESP32-P4's EMAC + IP101GRI through esp-hal 1.2's own
+  Ethernet driver (`src/board/p4_eth.rs`, `src/network/ethernet_p4.rs`).
+  The PHY clocks the MAC (50 MHz into GPIO50). mbedtls is compiled from
+  source for this target with `riscv32-esp-elf-gcc` (`scripts/_lib.sh`
+  `need_riscv_gcc` finds it under `~/.espressif/tools`); the P4 has no
+  true RNG driver yet, so it is a staging board (docs/OTA.md).
 - `wifi` (fallback) — esp-radio station mode.
 
 ## no_std Constraints

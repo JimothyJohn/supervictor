@@ -106,7 +106,7 @@ board-poe2 = ["ethernet"]
 # esp-hal's own Ethernet driver (src/board/p4_eth.rs, src/network/ethernet_p4.rs).
 # Its own interface feature, not a variant of `ethernet`: that one is the
 # classic-ESP32 EMAC through ph-esp32-mac.
-board-p4-eth = ["embedded", "chip-esp32p4"]
+board-p4-eth = ["embedded", "chip-esp32p4", "embassy-net-driver"]
 # ESP-NOW beside the wired uplink (the mesh's first module, docs/MESH.md):
 # beacons on the WiFi radio next to
 # the wired EMAC uplink. Stacks on `ethernet` (or `board-poe2`); the radio
