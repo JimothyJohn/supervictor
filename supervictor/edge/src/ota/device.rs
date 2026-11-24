@@ -39,6 +39,9 @@ pub const THIS_CHIP: ChipId = ChipId::Esp32C3;
 /// Chip this build runs on; a manifest for anything else is refused.
 #[cfg(feature = "chip-esp32s3")]
 pub const THIS_CHIP: ChipId = ChipId::Esp32S3;
+/// Chip this build runs on; a manifest for anything else is refused.
+#[cfg(feature = "chip-esp32p4")]
+pub const THIS_CHIP: ChipId = ChipId::Esp32P4;
 
 /// Per-read timeout while streaming the image.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -147,18 +150,18 @@ pub struct Ota {
 }
 
 impl Ota {
-    /// Take the flash peripheral. `None` (with a console line) when the
+    /// Take the flash driver. `None` (with a console line) when the
     /// partition table has no OTA slots — a board still on the factory
     /// layout keeps uplinking, it just cannot update until its one more
     /// USB flash.
     pub fn new(
-        flash: esp_hal::peripherals::FLASH<'static>,
+        flash: FlashStorage<'static>,
         pt_buf: &'static mut [u8; PARTITION_TABLE_MAX_LEN],
         sector: &'static mut [u8; SECTOR],
         settings: &'static Settings,
     ) -> Option<Ota> {
         let mut me = Ota {
-            flash: FlashStorage::new(flash),
+            flash,
             pt_buf,
             sector,
             confirming: false,
@@ -175,8 +178,9 @@ impl Ota {
             }
             Err(e) => {
                 println!(
-                    "OTA: unavailable ({:?}) — factory partition table; reflash over USB with partitions.csv",
-                    e
+                    "OTA: unavailable ({:?}, flash driver sees {} bytes) — factory partition table? reflash over USB with the A/B table",
+                    e,
+                    me.flash.capacity()
                 );
                 None
             }

@@ -61,6 +61,21 @@ chip-esp32s3 = [
   "esp-storage?/esp32s3",
   "mbedtls-rs?/esp32s3",
 ]
+# ESP32-P4 (RISC-V HP core, no radio; revision 3.0 and later only) ↔
+# riscv32imafc-unknown-none-elf. Wired only: `board-p4-eth` implies it.
+# mbedtls-rs has no P4 chip feature (no hardware SHA / bignum hooks and no
+# prebuilt library), so its C sources are compiled for the target.
+chip-esp32p4 = [
+  "esp-hal?/esp32p4",
+  "esp-alloc?/esp32p4",
+  "esp-backtrace?/esp32p4",
+  "esp-rtos?/esp32p4",
+  "esp-bootloader-esp-idf?/esp32p4",
+  "esp-storage?/esp32p4",
+  "mbedtls-rs?/use-gcc",
+  "mbedtls-rs?/force-esp-riscv-gcc",
+  "dep:rand_core",
+]
 # Base embedded runtime (no network interface). The supervictor-embedded bin
 # additionally needs exactly one interface feature: `ethernet` (primary — the
 # POE-ISO uplinks over wired PoE; implies chip-esp32) or `wifi` (pair with a
@@ -87,6 +102,11 @@ ethernet = ["embedded", "ph-esp32-mac", "embassy-net-driver", "esp32", "chip-esp
 # out GPIO17); `board-poe2` is the ESP32-POE2, whose WROVER-E keeps 16/17 for
 # PSRAM and takes the clock out of GPIO0 (see src/board/poe2.rs).
 board-poe2 = ["ethernet"]
+# Waveshare ESP32-P4-ETH: the P4's EMAC + IP101GRI over RMII through
+# esp-hal's own Ethernet driver (src/board/p4_eth.rs, src/network/ethernet_p4.rs).
+# Its own interface feature, not a variant of `ethernet`: that one is the
+# classic-ESP32 EMAC through ph-esp32-mac.
+board-p4-eth = ["embedded", "chip-esp32p4"]
 # ESP-NOW beside the wired uplink (the mesh's first module, docs/MESH.md):
 # beacons on the WiFi radio next to
 # the wired EMAC uplink. Stacks on `ethernet` (or `board-poe2`); the radio
@@ -134,10 +154,10 @@ esp-backtrace = { version = "0.20", features = [
   "panic-handler",
   "println",
 ], optional = true }
-# The esp-rs crates move as a set: esp-rtos 0.3, esp-radio 0.18, esp-storage
-# 0.9, esp-alloc 0.10 and mbedtls-rs 0.2 all require esp-hal ~1.1. The 1.2 line
-# (esp-rtos 0.4, esp-storage 0.10, mbedtls-rs 0.3) is blocked on esp-radio,
-# whose 1.2-compatible release is still a 1.0.0 beta.
+# The esp-rs crates move as a set: esp-rtos 0.4, esp-storage 0.10, esp-alloc
+# 0.11, esp-bootloader-esp-idf 0.6 and mbedtls-rs 0.3 all require esp-hal
+# ~1.2, the first line with the ESP32-P4. esp-radio's release for it is
+# still a beta (pinned exactly below; 1.0.0-beta.2 was yanked).
 esp-hal = { version = "1.2", default-features = false, features = [
   "log-04",
   "unstable",
@@ -188,9 +208,8 @@ embassy-net-driver = { version = "0.2", optional = true }
 # esp-rom-sys pulls its own esp32 0.41, which is upstream's to converge.
 esp32 = { version = "0.41", optional = true }
 esp-bootloader-esp-idf = { version = "0.6", optional = true }
-# OTA (src/ota): the SPI-flash driver behind the embedded-storage traits
-# that esp-bootloader-esp-idf's FlashRegion/OtaUpdater need. 0.9 is the
-# line that pairs with esp-hal 1.1 (0.10 wants 1.2).
+# OTA (src/ota): the SPI-flash driver esp-bootloader-esp-idf's
+# FlashRegion/OtaUpdater sit on. 0.10 is the line that pairs with esp-hal 1.2.
 esp-storage = { version = "0.10", optional = true }
 # The Storage/ReadStorage traits FlashRegion speaks (in the lock via both
 # crates above).
@@ -201,6 +220,10 @@ embedded-storage = { version = "0.3.1", optional = true }
 # code); esp-hal and mbedtls-rs-sys still pull 0.10, so the firmware links
 # both until the esp-rs line moves.
 sha2 = { version = "0.11", default-features = false }
+# ESP32-P4 only: the trait mbedtls-rs takes its random source through. esp-hal
+# has no Trng for the P4 to hand over, so the firmware wraps the hardware RNG
+# itself (network/tls.rs). Already in the lock through mbedtls-rs.
+rand_core = { version = "0.10", default-features = false, optional = true }
 # ring is the provider desktop_main installs; default features would compile
 # the aws-lc-rs provider (a large C build) alongside it for nothing. The ring
 # flag used to arrive via reqwest's feature unification (reqwest is now

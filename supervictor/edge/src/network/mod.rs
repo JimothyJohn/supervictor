@@ -6,6 +6,9 @@ pub mod espnow;
 /// Wired Ethernet uplink (EMAC + LAN8710A) for the ESP32-POE-ISO.
 #[cfg(feature = "ethernet")]
 pub mod ethernet;
+/// Wired Ethernet uplink (EMAC + IP101GRI) for the Waveshare ESP32-P4-ETH.
+#[cfg(feature = "board-p4-eth")]
+pub mod ethernet_p4;
 /// HTTP request building and response parsing (no_std, zero-alloc).
 pub mod http;
 /// Provisioning portal: the board as an access point serving one form

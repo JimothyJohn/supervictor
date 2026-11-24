@@ -2,6 +2,10 @@
 //! `ethernet_mac`, `enable_rmii_clk_out`); `active` is the one this firmware
 //! is built for, so the network layer never names a board.
 
+/// Waveshare ESP32-P4-ETH: the P4's EMAC with an IP101GRI clocking it.
+/// Not an `active` candidate: it has its own interface feature
+/// (`board-p4-eth`) and network module (`network::ethernet_p4`).
+pub mod p4_eth;
 /// Olimex ESP32-POE2: POE-ISO's pin map with the RMII clock on GPIO0.
 pub mod poe2;
 /// Olimex ESP32-POE-ISO: pin map, APLL clock math, and RMII bring-up.
@@ -14,6 +18,8 @@ pub use poe2 as active;
 #[cfg(not(feature = "board-poe2"))]
 pub use poe_iso as active;
 
+#[cfg(test)]
+mod p4_eth_tests;
 #[cfg(test)]
 mod poe2_tests;
 #[cfg(test)]

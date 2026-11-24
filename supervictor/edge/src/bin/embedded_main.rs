@@ -1,10 +1,12 @@
 //! Supervictor embedded firmware for ESP32-family boards (primary target:
-//! the Olimex ESP32-POE-ISO; also runs on ESP32-C3 devkits).
+//! the Olimex ESP32-POE-ISO; also runs on ESP32-C3 / S3 devkits and the
+//! Waveshare ESP32-P4-ETH).
 //!
-//! Uplinks telemetry over mTLS. The chip (`chip-esp32` / `chip-esp32c3`) and
-//! network interface are chosen at compile time: `ethernet` (primary — the
-//! POE-ISO is PoE-powered, wired is the main connection; implies chip-esp32)
-//! or `wifi` (fallback for boards deployed off-cable, any chip).
+//! Uplinks telemetry over mTLS. The chip (`chip-*`) and network interface
+//! are chosen at compile time: `ethernet` (primary — the POE-ISO is
+//! PoE-powered, wired is the main connection; implies chip-esp32),
+//! `board-p4-eth` (the P4's EMAC; implies chip-esp32p4) or `wifi`
+//! (fallback for boards deployed off-cable, any chip with a radio).
 //!
 //! SSID, password, endpoint host and device id come from the settings
 //! record in the `nvs` partition; the values the image was built with
@@ -14,16 +16,22 @@
 #![no_main]
 #![feature(impl_trait_in_assoc_type)]
 
-#[cfg(not(any(feature = "ethernet", feature = "wifi")))]
+#[cfg(not(any(feature = "ethernet", feature = "wifi", feature = "board-p4-eth")))]
 compile_error!(
-    "supervictor-embedded needs a network interface: build with --features ethernet (primary) or --features wifi"
+    "supervictor-embedded needs a network interface: build with --features ethernet (primary), --features board-p4-eth or --features wifi"
+);
+#[cfg(all(feature = "board-p4-eth", any(feature = "ethernet", feature = "wifi")))]
+compile_error!(
+    "board-p4-eth is the whole interface on the ESP32-P4: it has no radio and no classic EMAC"
 );
 
 use embassy_time::Timer;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
-use esp_hal::rng::{Rng, Trng, TrngSource};
+use esp_hal::rng::Rng;
+#[cfg(not(feature = "chip-esp32p4"))]
+use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::rtc_cntl::{Rtc, RwdtStage};
 use esp_hal::timer::timg::TimerGroup;
 use esp_println::println;
@@ -33,12 +41,14 @@ use supervictor::app::tasks::app;
 use supervictor::config::*;
 use supervictor::settings::Settings;
 
-#[cfg(feature = "ethernet")]
+#[cfg(any(feature = "ethernet", feature = "board-p4-eth"))]
 use esp_hal::gpio::{Level, Output, OutputConfig};
 #[cfg(feature = "espnow")]
 use supervictor::network::espnow;
 #[cfg(feature = "ethernet")]
 use supervictor::network::ethernet;
+#[cfg(feature = "board-p4-eth")]
+use supervictor::network::ethernet_p4;
 
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
 use embassy_net::StackResources;
@@ -90,7 +100,7 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     #[cfg(feature = "chip-esp32")]
     esp_alloc::heap_allocator!(#[link_section = ".dram2_uninit"] size: DRAM2_HEAP_SIZE);
 
-    let mut peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let timg0 = TimerGroup::new(peripherals.TIMG0);
 
     // RTC watchdog, armed before radio/network init: it sits in the RTC
@@ -105,20 +115,20 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     rwdt.enable();
 
     // Settings (network, endpoint, device id) from the nvs partition,
-    // seeded from the image on first boot (settings::device). Read on a
-    // reborrow before OTA takes the flash peripheral for good; the record
-    // lives in a static for the life of the board.
+    // seeded from the image on first boot (settings::device). Read before
+    // OTA takes the flash driver for good; the record lives in a static for
+    // the life of the board. One driver for both: esp-storage sizes the
+    // flash chip when a driver is made, and on the ESP32-P4 a second one
+    // made after the first had written came up unable to read (2026-11-23).
     let pt_buf = make_static!(
         [u8; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN],
         [0; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN]
     );
-    let settings: &'static Settings = {
-        let mut flash = esp_storage::FlashStorage::new(peripherals.FLASH.reborrow());
-        make_static!(
-            Settings,
-            supervictor::settings::device::boot(&mut flash, pt_buf)
-        )
-    };
+    let mut flash = esp_storage::FlashStorage::new(peripherals.FLASH);
+    let settings: &'static Settings = make_static!(
+        Settings,
+        supervictor::settings::device::boot(&mut flash, pt_buf)
+    );
     if !settings.has_endpoint() {
         println!("FATAL: no endpoint host / device id on flash or in the image — unprovisioned; reflash with HOST and DEVICE_NAME set");
         halt().await;
@@ -130,7 +140,7 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     // Buffers and the state machine itself live in statics, not in main's
     // frame or the app task's future (see `ota::device::Ota`).
     let ota = supervictor::ota::device::Ota::new(
-        peripherals.FLASH,
+        flash,
         pt_buf,
         make_static!(
             [u8; supervictor::ota::install::SECTOR],
@@ -143,7 +153,9 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
         o.boot_check();
     }
 
-    // Enable true RNG (needs RNG + ADC1 peripherals for entropy)
+    // Enable true RNG (needs RNG + ADC1 peripherals for entropy). Not on
+    // the P4: esp-hal has no entropy source for it yet (network/tls.rs).
+    #[cfg(not(feature = "chip-esp32p4"))]
     let _trng_source = TrngSource::new(peripherals.RNG, peripherals.ADC1);
     let rng = Rng::new();
     let net_seed = (rng.random() as u64) << 32 | rng.random() as u64;
@@ -166,6 +178,34 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
         spawner.spawn(ethernet::eth_net_task(runner).unwrap());
         spawner.spawn(ethernet::eth_link_task(emac_ptr).unwrap());
         spawner.spawn(ethernet::eth_dhcp_task(stack, emac_ptr).unwrap());
+        stack
+    };
+
+    // --- Ethernet on the ESP32-P4 (Waveshare ESP32-P4-ETH): EMAC + IP101GRI ---
+    // Pins: board::p4_eth. The PHY supplies the reference clock.
+    #[cfg(feature = "board-p4-eth")]
+    let stack = {
+        let phy_reset = Output::new(peripherals.GPIO51, Level::Low, OutputConfig::default());
+        let pins = ethernet_p4::Pins {
+            ref_clk: peripherals.GPIO50,
+            rxd0: peripherals.GPIO29,
+            rxd1: peripherals.GPIO30,
+            crs_dv: peripherals.GPIO28,
+            txd0: peripherals.GPIO34,
+            txd1: peripherals.GPIO35,
+            tx_en: peripherals.GPIO49,
+            mdc: peripherals.GPIO31,
+            mdio: peripherals.GPIO52,
+        };
+        let (stack, runner) = match ethernet_p4::init(peripherals.ETH, pins, phy_reset, net_seed) {
+            Ok(parts) => parts,
+            Err(e) => {
+                println!("FATAL: Ethernet init failed: {:?}", e);
+                halt().await;
+            }
+        };
+        spawner.spawn(ethernet_p4::eth_net_task(runner).unwrap());
+        spawner.spawn(ethernet_p4::eth_status_task(stack).unwrap());
         stack
     };
 
@@ -257,14 +297,23 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     }
 
     // Initialize TLS — mbedtls-rs needs Trng (implements CryptoRng)
-    let trng = match Trng::try_new() {
-        Ok(t) => t,
-        Err(e) => {
-            println!("FATAL: Failed to initialize TRNG: {:?}", e);
-            halt().await;
-        }
+    #[cfg(not(feature = "chip-esp32p4"))]
+    let trng_static = {
+        let trng = match Trng::try_new() {
+            Ok(t) => t,
+            Err(e) => {
+                println!("FATAL: Failed to initialize TRNG: {:?}", e);
+                halt().await;
+            }
+        };
+        make_static!(Trng, trng)
     };
-    let trng_static = make_static!(Trng, trng);
+    #[cfg(feature = "chip-esp32p4")]
+    let trng_static = {
+        use supervictor::network::tls::UnseededHardwareRng;
+        println!("WARNING: ESP32-P4 TLS runs on the hardware RNG without its entropy source — bench and staging only");
+        make_static!(UnseededHardwareRng, UnseededHardwareRng::new())
+    };
     let mut tls = match Tls::new(trng_static) {
         Ok(t) => t,
         Err(e) => {

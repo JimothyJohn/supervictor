@@ -12,18 +12,29 @@
     not(any(
         feature = "chip-esp32",
         feature = "chip-esp32c3",
-        feature = "chip-esp32s3"
+        feature = "chip-esp32s3",
+        feature = "chip-esp32p4"
     ))
 ))]
 compile_error!(
-    "embedded builds need a chip: --features chip-esp32 (target xtensa-esp32-none-elf), chip-esp32c3 (target riscv32imc-unknown-none-elf) or chip-esp32s3 (target xtensa-esp32s3-none-elf); `ethernet` implies chip-esp32"
+    "embedded builds need a chip: --features chip-esp32 (target xtensa-esp32-none-elf), chip-esp32c3 (target riscv32imc-unknown-none-elf), chip-esp32s3 (target xtensa-esp32s3-none-elf) or chip-esp32p4 (target riscv32imafc-unknown-none-elf); `ethernet` implies chip-esp32, `board-p4-eth` implies chip-esp32p4"
 );
 #[cfg(any(
     all(feature = "chip-esp32", feature = "chip-esp32c3"),
     all(feature = "chip-esp32", feature = "chip-esp32s3"),
-    all(feature = "chip-esp32c3", feature = "chip-esp32s3")
+    all(feature = "chip-esp32c3", feature = "chip-esp32s3"),
+    all(
+        feature = "chip-esp32p4",
+        any(
+            feature = "chip-esp32",
+            feature = "chip-esp32c3",
+            feature = "chip-esp32s3"
+        )
+    )
 ))]
-compile_error!("chip-esp32, chip-esp32c3 and chip-esp32s3 are mutually exclusive — pick one");
+compile_error!(
+    "chip-esp32, chip-esp32c3, chip-esp32s3 and chip-esp32p4 are mutually exclusive — pick one"
+);
 
 /// Board support (Olimex ESP32-POE-ISO / POE2 pin maps, APLL math, RMII bring-up).
 pub mod board;

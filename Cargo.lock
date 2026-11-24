@@ -2143,6 +2143,7 @@ dependencies = [
  "esp-metadata-generated",
  "esp32 0.41.0",
  "esp32c3 0.33.0",
+ "esp32p4",
  "esp32s3 0.36.0",
 ]
 
@@ -2186,6 +2187,7 @@ dependencies = [
  "esp-sync",
  "esp32 0.41.0",
  "esp32c3 0.33.0",
+ "esp32p4",
  "esp32s3 0.36.0",
 ]
 
@@ -4672,6 +4674,7 @@ dependencies = [
  "mbedtls-rs",
  "ph-esp32-mac",
  "proptest",
+ "rand_core 0.10.1",
  "rcgen",
  "rustls 0.23.46",
  "rustls-pemfile",

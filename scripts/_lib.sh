@@ -5,7 +5,7 @@
 #
 # Sets REPO_ROOT, REGION (exported as AWS_DEFAULT_REGION), ADMIN with its
 # ADMIN_PEM / ADMIN_KEY, and the staging stack/host names. Defines log, fail,
-# need, need_admin, stack_resource, stack_output, staging_instance,
+# need, need_admin, need_riscv_gcc, stack_resource, stack_output, staging_instance,
 # ssm_run and admin_curl. Turns on `set -euo pipefail`.
 #
 #   ADMIN          admin certificate name under certs/admins/ (default: $USER)
@@ -51,6 +51,20 @@ need() { local t; for t in "$@"; do command -v "$t" >/dev/null 2>&1 || fail "mis
 need_admin() {
     [ -f "$ADMIN_PEM" ] && [ -f "$ADMIN_KEY" ] \
         || fail "admin cert missing at $ADMIN_PEM — ADMIN=<name>, or issue one: ./Quickstart certs admin $ADMIN"
+}
+
+# ESP32-P4 builds compile mbedtls and two small C files with Espressif's
+# RISC-V GCC (no prebuilt library exists for the chip). espup installs it
+# under ~/.espressif/tools but ~/export-esp.sh only exports the Xtensa one.
+need_riscv_gcc() {
+    command -v riscv32-esp-elf-gcc >/dev/null 2>&1 && return 0
+    local d
+    for d in "$HOME"/.espressif/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin; do
+        [ -x "$d/riscv32-esp-elf-gcc" ] && PATH="$d:$PATH"
+    done
+    export PATH
+    command -v riscv32-esp-elf-gcc >/dev/null 2>&1 \
+        || fail "riscv32-esp-elf-gcc not found (PATH or ~/.espressif/tools/riscv32-esp-elf) — espup install --targets all"
 }
 
 # stack_resource <stack> <logical-id> -> physical id
