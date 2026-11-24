@@ -10,7 +10,6 @@
 use embassy_net::tcp::TcpSocket;
 use embassy_net::Stack;
 use embassy_time::{with_timeout, Duration, Instant};
-use embedded_storage::{ReadStorage, Storage};
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{
@@ -102,16 +101,16 @@ impl From<InstallError<partitions::Error>> for OtaError {
     }
 }
 
-impl Slot for FlashRegion<'_, FlashStorage<'static>> {
+impl Slot for FlashRegion<'_, 'static> {
     type Error = partitions::Error;
     fn capacity(&self) -> u32 {
         self.partition_size() as u32
     }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
-        Storage::write(self, offset, data)
+        FlashRegion::write(self, offset, data)
     }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
-        ReadStorage::read(self, offset, buf)
+        FlashRegion::read(self, offset, buf)
     }
 }
 

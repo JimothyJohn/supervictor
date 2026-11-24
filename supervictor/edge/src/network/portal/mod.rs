@@ -51,8 +51,8 @@ mod embedded {
     use esp_hal::rtc_cntl::Rwdt;
     use esp_println::println;
     use esp_radio::wifi::{
-        self, ap::AccessPointConfig, sta::StationConfig, AuthenticationMethod, ControllerConfig,
-        Interface, WifiController,
+        self, ap::AccessPointConfig, sta::StationConfig, AuthenticationMethodConfig,
+        ControllerConfig, Interface, Password, Ssid, WifiController,
     };
     use mbedtls_rs::{Session, SessionConfig, Tls};
     use static_cell::StaticCell;
@@ -130,12 +130,12 @@ mod embedded {
     }
 
     #[embassy_executor::task]
-    async fn ap_net_task(mut runner: Runner<'static, Interface<'static>>) {
+    async fn ap_net_task(mut runner: Runner<'static, Interface>) {
         runner.run().await
     }
 
     #[embassy_executor::task]
-    async fn sta_net_task(mut runner: Runner<'static, Interface<'static>>) {
+    async fn sta_net_task(mut runner: Runner<'static, Interface>) {
         runner.run().await
     }
 
@@ -241,9 +241,9 @@ mod embedded {
         rx: &mut [u8],
         tx: &mut [u8],
     ) -> Result<(), ProbeError> {
-        let station = StationConfig::default()
-            .with_ssid(candidate.ssid.as_str())
-            .with_password(candidate.password.as_str().into());
+        let station =
+            crate::network::station_config(candidate.ssid.as_str(), candidate.password.as_str())
+                .map_err(|_| ProbeError::Join)?;
         controller
             .set_config(&wifi::Config::AccessPointStation(station, ap.clone()))
             .map_err(|_| ProbeError::Join)?;
@@ -361,16 +361,23 @@ mod embedded {
 
         let ap_ssid = page::ap_ssid(settings.device_name.as_str());
         let passphrase = psk::psk_from_pem(CLIENT_CERT_PEM);
-        let mut ap = AccessPointConfig::default()
-            .with_ssid(ap_ssid.as_str())
-            .with_max_connections(AP_MAX_CLIENTS);
-        ap = match passphrase.as_ref() {
-            Some(p) => ap
-                .with_auth_method(AuthenticationMethod::Wpa2Personal)
-                .with_password(p.as_str().into()),
+        // `page::ap_ssid` caps the name at the 32 bytes an SSID holds.
+        let mut ap = AccessPointConfig::default().with_max_connections(AP_MAX_CLIENTS);
+        match Ssid::try_from(ap_ssid.as_str()) {
+            Ok(ssid) => ap = ap.with_ssid(ssid),
+            Err(e) => println!(
+                "portal: access point name rejected ({:?}) — using the radio default",
+                e
+            ),
+        }
+        ap = match passphrase
+            .as_ref()
+            .and_then(|p| Password::try_from(p.as_str()).ok())
+        {
+            Some(p) => ap.with_authentication(AuthenticationMethodConfig::Wpa2Personal(p)),
             None => {
                 println!("portal: could not derive a passphrase from the device certificate — OPEN access point");
-                ap.with_auth_method(AuthenticationMethod::None)
+                ap.with_authentication(AuthenticationMethodConfig::Open)
             }
         };
         println!(
@@ -383,9 +390,9 @@ mod embedded {
             }
         );
 
-        // esp-radio 0.18 starts the radio with its initial config inside
-        // `new`: the access point plus an idle station the probe reconfigures.
-        let (mut controller, interfaces) = match wifi::new(
+        // esp-radio starts the radio with its initial config inside `new`:
+        // the access point plus an idle station the probe reconfigures.
+        let mut controller = match WifiController::new(
             wifi_periph,
             ControllerConfig::default().with_initial_config(wifi::Config::AccessPointStation(
                 StationConfig::default(),
@@ -403,7 +410,7 @@ mod embedded {
         let mut dns_servers = heapless::Vec::new();
         let _ = dns_servers.push(ap_ip);
         let (ap_stack, ap_runner) = embassy_net::new(
-            interfaces.access_point,
+            Interface::access_point(),
             Config::ipv4_static(StaticConfigV4 {
                 address: Ipv4Cidr::new(ap_ip, 24),
                 gateway: Some(ap_ip),
@@ -413,7 +420,7 @@ mod embedded {
             seed,
         );
         let (sta_stack, sta_runner) = embassy_net::new(
-            interfaces.station,
+            Interface::station(),
             Config::dhcpv4(Default::default()),
             make_static!(StackResources<3>, StackResources::<3>::new()),
             seed ^ 0x5bd1_e995,

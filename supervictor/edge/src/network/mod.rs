@@ -13,6 +13,22 @@ pub mod http;
 pub mod portal;
 /// HTTP request parsing / response building for a device-side server.
 pub mod server;
+/// Station configuration for a stored SSID / password pair. esp-radio
+/// rejects an over-long SSID (32 bytes) or password (64) instead of
+/// truncating it, so this is fallible. The method is the join threshold
+/// the radio has always used here (WPA2-Personal).
+#[cfg(feature = "wifi")]
+pub fn station_config(
+    ssid: &str,
+    password: &str,
+) -> Result<esp_radio::wifi::sta::StationConfig, esp_radio::wifi::WifiError> {
+    use esp_radio::wifi::{sta::StationConfig, AuthenticationMethodConfig};
+    Ok(StationConfig::default()
+        .with_ssid(ssid.try_into()?)
+        .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
+            password.try_into()?,
+        )))
+}
 /// mTLS certificate loading for esp-mbedtls.
 #[cfg(feature = "embedded")]
 pub mod tls;

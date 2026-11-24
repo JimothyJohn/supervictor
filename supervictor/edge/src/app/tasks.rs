@@ -128,7 +128,7 @@ async fn backoff_delay(backoff: &mut Duration) {
 pub async fn connection(mut controller: WifiController<'static>) {
     loop {
         if controller.is_connected() {
-            // esp-radio 0.18: the controller is started by its config and
+            // esp-radio: the controller is started by its config and
             // stopped on drop, so there is no start/stop to manage here.
             match controller.wait_for_disconnect_async().await {
                 Ok(info) => println!("WiFi disconnected ({:?}), reconnecting...", info.reason),
@@ -155,7 +155,7 @@ pub async fn connection(mut controller: WifiController<'static>) {
 /// Drives the Embassy network stack (packet rx/tx) for the WiFi interface.
 #[cfg(feature = "wifi")]
 #[embassy_executor::task]
-pub async fn net_task(mut runner: Runner<'static, Interface<'static>>) {
+pub async fn net_task(mut runner: Runner<'static, Interface>) {
     runner.run().await
 }
 

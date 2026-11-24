@@ -23,7 +23,6 @@ use embassy_time::Timer;
 use esp_alloc as _;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
-use esp_hal::interrupt::software::SoftwareInterruptControl;
 use esp_hal::rng::{Rng, Trng, TrngSource};
 use esp_hal::rtc_cntl::{Rtc, RwdtStage};
 use esp_hal::timer::timg::TimerGroup;
@@ -44,7 +43,7 @@ use supervictor::network::ethernet;
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
 use embassy_net::StackResources;
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
-use esp_radio::wifi::{self, sta::StationConfig, ControllerConfig};
+use esp_radio::wifi::{self, ControllerConfig, Interface, WifiController};
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
 use supervictor::app::tasks::{connection, net_task};
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
@@ -98,7 +97,7 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     // power domain, so it fires even when both cores wedge (the esp-radio
     // silent-hang mode on classic ESP32). Fed only on successful uplink
     // round-trips in app() — any failure that stops uplinks resets the board.
-    let mut rwdt = Rtc::new(peripherals.LPWR).rwdt;
+    let mut rwdt = Rtc::new(peripherals.RTC_TIMER).rwdt;
     rwdt.set_timeout(
         RwdtStage::Stage0,
         esp_hal::time::Duration::from_secs(WATCHDOG_TIMEOUT_S),
@@ -150,12 +149,8 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     let net_seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let sim_seed = (rng.random() as u64) << 32 | rng.random() as u64;
 
-    // esp-rtos 0.3 drives its scheduler from SoftwareInterrupt<0> on every
-    // chip (0.2 only needed it on riscv).
-    esp_rtos::start(
-        timg0.timer0,
-        SoftwareInterruptControl::new(peripherals.SW_INTERRUPT).software_interrupt0,
-    );
+    // esp-rtos drives its scheduler from the first CPU software interrupt.
+    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
 
     // --- Ethernet (primary): EMAC + LAN8710A over RMII, PoE-powered ---
     #[cfg(feature = "ethernet")]
@@ -198,15 +193,20 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
         // the portal next boot.
         portal::mark_booted();
 
-        // esp-radio 0.18: the radio comes up with its station config in
-        // one step (no separate init/start); the controller is running
-        // when `new` returns and `connection()` only has to associate.
-        let station_config = wifi::Config::Station(
-            StationConfig::default()
-                .with_ssid(settings.ssid.as_str())
-                .with_password(settings.password.as_str().into()),
-        );
-        let (controller, interfaces) = match wifi::new(
+        // The radio comes up with its station config in one step (no
+        // separate init/start); the controller is running when `new`
+        // returns and `connection()` only has to associate.
+        let station_config = match supervictor::network::station_config(
+            settings.ssid.as_str(),
+            settings.password.as_str(),
+        ) {
+            Ok(c) => wifi::Config::Station(c),
+            Err(e) => {
+                println!("FATAL: stored SSID / password rejected: {:?}", e);
+                halt().await;
+            }
+        };
+        let controller = match WifiController::new(
             peripherals.WIFI,
             ControllerConfig::default().with_initial_config(station_config),
         ) {
@@ -219,7 +219,7 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
 
         // Initialize the network stack
         let (stack, runner) = embassy_net::new(
-            interfaces.station,
+            Interface::station(),
             embassy_net::Config::dhcpv4(Default::default()),
             make_static!(StackResources<3>, StackResources::<3>::new()),
             net_seed,
