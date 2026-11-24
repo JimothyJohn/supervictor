@@ -17,7 +17,9 @@
 use embassy_net::{Config, Runner, Stack, StackResources};
 use esp_hal::delay::Delay;
 use esp_hal::ethernet::clock::ExternalRefClock;
+use esp_hal::ethernet::mac::LinkState;
 use esp_hal::ethernet::phy::generic::GenericPhy;
+use esp_hal::ethernet::phy::{MdioBus, Phy, PhyError};
 use esp_hal::ethernet::{Ethernet, EthernetDmaStorage, RmiiPinBundle};
 use esp_hal::gpio::Output;
 use esp_hal::peripherals::{
@@ -32,7 +34,88 @@ use crate::config::{EMAC_RX_FRAMES, EMAC_TX_FRAMES};
 pub use esp_hal::ethernet::Error;
 
 /// embassy-net driver over the EMAC.
-pub type EthDriver = Ethernet<'static, Async, GenericPhy>;
+pub type EthDriver = Ethernet<'static, Async, LoggedPhy>;
+
+/// The generic Clause 22 PHY driver with its registers on the console: the
+/// id at init, and BMCR / BMSR / ANAR / ANLPAR whenever the link state
+/// changes or stays down. A dead link is otherwise indistinguishable from a
+/// PHY that is held in reset, isolated or talking to nobody.
+pub struct LoggedPhy {
+    inner: GenericPhy,
+    up: bool,
+    polls_down: u32,
+}
+
+impl LoggedPhy {
+    /// Address found by scanning the MDIO bus at init.
+    pub const fn new() -> Self {
+        Self {
+            inner: GenericPhy::new_auto(),
+            up: false,
+            polls_down: 0,
+        }
+    }
+
+    fn dump<M: MdioBus>(&self, mdio: &mut M, what: &str) {
+        let a = self.inner.address();
+        esp_println::println!(
+            "PHY[{}] {}: id {:04x}:{:04x} bmcr {:04x} bmsr {:04x} anar {:04x} anlpar {:04x}",
+            a,
+            what,
+            mdio.read(a, 2),
+            mdio.read(a, 3),
+            mdio.read(a, 0),
+            mdio.read(a, 1),
+            mdio.read(a, 4),
+            mdio.read(a, 5)
+        );
+    }
+}
+
+impl Default for LoggedPhy {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Phy for LoggedPhy {
+    fn init<M: MdioBus>(&mut self, mdio: &mut M) -> Result<(), PhyError> {
+        // Every address that answers, not just the first one the generic
+        // driver adopts.
+        for addr in 0..32u8 {
+            let id = mdio.read(addr, 2);
+            if id != 0x0000 && id != 0xffff {
+                esp_println::println!("MDIO: address {} answers, id1 {:04x}", addr, id);
+            }
+        }
+        self.inner.init(mdio)?;
+        self.dump(mdio, "after init");
+        Ok(())
+    }
+
+    fn poll_link<M: MdioBus>(
+        &mut self,
+        mdio: &mut M,
+        cx: Option<&mut core::task::Context<'_>>,
+    ) -> LinkState {
+        let state = self.inner.poll_link(mdio, cx);
+        if state.up != self.up {
+            self.up = state.up;
+            self.polls_down = 0;
+            self.dump(mdio, if state.up { "link up" } else { "link down" });
+        } else if !state.up {
+            self.polls_down = self.polls_down.wrapping_add(1);
+            if self.polls_down.is_multiple_of(300_000) {
+                self.dump(mdio, "still down");
+            }
+        }
+        state
+    }
+
+    fn address(&self) -> u8 {
+        self.inner.address()
+    }
+}
 
 /// The RMII and management pins, typed so a wrong pad is a compile error.
 /// GPIO numbers are the board's ([`crate::board::p4_eth`]).
@@ -101,7 +184,7 @@ pub fn init(
         eth,
         DMA.take(),
         mac,
-        GenericPhy::new_auto(),
+        LoggedPhy::new(),
         RmiiPinBundle {
             clock: ExternalRefClock::new(pins.ref_clk),
             rxd0: pins.rxd0,
