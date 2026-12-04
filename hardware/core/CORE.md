@@ -243,7 +243,8 @@ Levers, not taken in the baseline:
   programming; NDEF URI on an NFC Forum Type 5 tag; IEEE 802.3af.
 - **Not open, and no open substitute at this price:** the ESP32 silicon and
   its radio blobs, the PHY, the NFC tag IC.
-- **Licence for SV-CORE-A itself is Nick's call** (§10 Q1).
+- **SV-CORE-A is released under CERN-OHL-P v2** (§10 Q1), with the Olimex
+  Apache-2.0 notice kept for the derived parts.
 
 ## 9. What the firmware and endpoint must gain
 
@@ -266,17 +267,17 @@ exist. None of this is in this change.
 
 ## 10. Open questions and validation items
 
-Questions for Nick (none blocks the schematic):
+Decided by Nick, 2026-12-04:
 
-- **Q1. Licence for SV-CORE-A.** Recommendation: CERN-OHL-P v2 (permissive,
-  written for hardware, compatible with an Apache-2.0 source). The hat is
-  MIT; MIT here is the simpler alternative.
-- **Q2. Is the radio populated in the product?** Recommendation: yes, the
-  standard WROOM with its antenna, off by default in firmware, so one SKU
-  serves both a plain node and a mesh root.
-- **Q3. Magnets in the base SKU or as an option?** Recommendation: option
-  (two magnets are about the cost of the adhesive pad again and most
-  installs will not use them).
+- **Q1. Licence: CERN-OHL-P v2** (permissive, written for hardware,
+  compatible with an Apache-2.0 source). The hat stays MIT.
+- **Q2. The radio is populated**: the standard WROOM with its antenna, off
+  by default in firmware, so one SKU serves a plain node and a mesh root.
+- **Q3. Magnets are an option**, not part of the base SKU. The base still
+  has the pockets (§6).
+
+Still open: the isolation rule of §3.1, which a compliance lab settles
+(V1), not a preference.
 
 Validation items, each closed on the first prototypes:
 
