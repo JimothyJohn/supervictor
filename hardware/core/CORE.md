@@ -49,7 +49,7 @@ NFC tap.
  RJ45 ── LAN transformer ──(data)── LAN8720A ──RMII── ESP32-WROOM-32E ──I2C── ST25DV04KC ── PCB loop antenna
             │ centre taps                              │   │
             └─ 2 × bridge ── TVS ── PD interface ── buck 48 V→3.3 V      │   └─ RGB status LED
-               (spare pairs too)   (TPS2376-H)     (TX4138)       │
+               (spare pairs too)   (TPS2378)       (TX4138)       │
                                                                   └─ application header (UEXT + 4 analog)
  Test pads (Tag-Connect TC2030 pattern): 3V3, GND, EN, GPIO0, TXD0, RXD0
 ```
@@ -59,7 +59,7 @@ NFC tap.
 | MCU + radio | ESP32-WROOM-32E-N4 | The rack is all WROOM; the edge crate, the OTA A/B layout and the RMII pin map run on it unchanged. It is the only ESP32 family with an Ethernet MAC at this price. The radio stays available for the ESP-NOW mesh root role (`docs/MESH.md`) under the module's own modular approval |
 | PHY | LAN8720A | Already driven by the firmware (LAN8710A/8720A). No crystal: the ESP32 supplies the 50 MHz RMII clock on GPIO17, as on the POE-ISO |
 | Magnetics and jack | Discrete H1102NL-class transformer plus a bare SMD RJ45 | A magjack with LEDs is about $1.60 (*mirror*, HR911130A); the discrete pair is about $0.27 and keeps the whole board surface-mount. This is the single largest cost decision on the board |
-| PoE | Two MB6S bridges, SMAJ58A, TPS2376-H PD interface, TX4138 buck straight to 3.3 V | **Non-isolated**, like the Olimex ESP32-POE it is derived from. See §3.1 |
+| PoE | Two MB6S bridges, SMAJ58A, TPS2378 PD interface, TX4138 buck straight to 3.3 V | **Non-isolated**, like the Olimex ESP32-POE it is derived from. See §3.1 |
 | NFC | ST25DV04KC-IE6S3 on the I2C bus, PCB loop antenna | NFC Forum Type 5, 28.5 pF internal tuning capacitance, open-drain GPO that needs a pull-up, readable by RF with the board unpowered (all *verified*, ST datasheet DS13519 rev 2). Nick has the part on the bench from `uplink` |
 | Status | One RGB LED behind a thinned or translucent wall | No light pipe part |
 | Programming | Six bare test pads in the Tag-Connect TC2030 pattern | No connector cost. The classic ESP32 ROM loader speaks UART only, so every unit is flashed once at the factory and updated by OTA from then on, as the rack is today |
@@ -202,27 +202,27 @@ From `bom-core.csv`:
 
 | | USD |
 |---|---|
-| Nine priced component lines (*mirror*) | 4.73 |
+| Nine priced component lines (*mirror*) | 4.61 |
 | Passives and small discretes (*estimate*) | 0.35 |
 | Bare PCB, assembly, programme and test (*estimate*) | 1.25 |
 | Enclosure, tooling share, label, pad, yield, packing (*estimate*) | 1.52 |
-| **Core unit COGS** | **7.85** |
+| **Core unit COGS** | **7.73** |
 
-Headroom to $10 is $2.15. The $3.12 of estimates would have to be 69 %
+Headroom to $10 is $2.27. The $3.12 of estimates would have to be 73 %
 low to use it up. Not in the number: the application card, freight, duty
 and tariffs, compliance testing, and NRE for layout.
 
 I said in the interview that PoE Ethernet would take most of the budget.
 That was wrong for a non-isolated design with discrete magnetics: the whole
 Ethernet and PoE chain (PHY, transformer, jack, bridges, TVS, PD interface,
-buck) is $1.70 of priced parts.
+buck) is $1.58 of priced parts.
 
 Levers, not taken in the baseline:
 
 | Change | Saves | Cost of taking it |
 |--------|-------|-------------------|
 | RTL8201F-VB-CG PHY instead of LAN8720A | 0.17 | A new PHY driver; 0–70 °C part |
-| TMI7301 PD interface instead of TPS2376-H | 0.37 | Unknown vendor to us, 263 in stock at the mirror, datasheet not read |
+| TMI7301 PD interface instead of TPS2378 | 0.25 | Unknown vendor to us, 263 in stock at the mirror, datasheet not read |
 | Static NFC sticker instead of ST25DV04KC | 0.35 | Loses offline diagnosis, the claim token and tap-to-identify (§5) |
 | 2-layer board | about 0.15 | Decided by the layout engineer, not by cost |
 | Isolated PoE | −1.50 to −2.50 | Removes the §3.1 rule |
@@ -231,9 +231,14 @@ Levers, not taken in the baseline:
 
 - **Derived from** the Olimex ESP32-POE: PoE front end, PHY wiring, pin
   map. Its GitHub README states "Hardware is released under Apache 2.0
-  License" (*verified* 2026-12-03). The PD and buck part names come from an
-  Olimex manual excerpt and a third-party BOM copy (*snapshot*); the Olimex
-  KiCad files settle them at schematic. Scope C was specified against the
+  License" (*verified* 2026-12-03). The reference is its **Rev M2** KiCad
+  project (title block dated 2026-06-24), read 2026-12-04 (*verified*):
+  TPS2378DDAR PD interface, TX4138 buck from PoE to 5 V with a 33 µH
+  inductor, a TPS62A02A from 5 V to 3.3 V, LAN8710A-EZC PHY, an
+  LPJ4112CNL magjack, class 0 by default. SV-CORE-A departs from it in
+  four places: the buck goes straight to 3.3 V (no 5 V rail, no USB or
+  battery to feed; V8), the PHY is the smaller LAN8720A, the magjack
+  becomes a discrete transformer and jack, and the class is 2. Scope C was specified against the
   POE-ISO, which is CERN OHL v1.2 and carries share-alike duties
   (`SOURCING.md` §4); deriving from the non-isolated board avoids them.
 - **Published by us:** KiCad project, BOM with alternates, enclosure CAD in
@@ -289,6 +294,7 @@ Validation items, each closed on the first prototypes:
 | V4 | iPhone background reading of a Type 5 NDEF URL. One Apple developer-forum report says ST25DV tags are missed when the capability container advertises multi-block read (*snapshot*, unconfirmed) | Test on an iPhone with both capability-container settings |
 | V5 | 2.5 W peak budget is a carried-over figure, not a measurement of this board | Measure; revisit PD class and buck choice |
 | V6 | Status-light pins 2 and 15 are strapping pins | Check at schematic; move if the LED load disturbs boot |
+| V8 | TX4138 regulating 3.3 V from 57 V is a duty cycle near 6 %; its minimum on-time has not been read from the datasheet, and Olimex only uses it down to 5 V | Read the datasheet at schematic; if it cannot, keep Olimex's two-stage arrangement (about $0.10 more, *estimate*) |
 | V7 | The $3.12 of estimates in §7 | RFQ to a CM and a moulder (§11 step 4) |
 
 ## 11. Next steps

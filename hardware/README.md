@@ -25,7 +25,7 @@ needed from Nick). The text files are the engineering package.
 
 - SV-CORE-A (Scope D, started 2026-12-03): spec-complete,
   schematic-pending. One RJ45 (non-isolated 802.3af PoE), NFC tap, no
-  buttons, $7.85 estimated core COGS at 10 000 against a $10 target. It
+  buttons, $7.73 estimated core COGS at 10 000 against a $10 target. It
   takes the cheap side of Scope C's isolation question on purpose
   (`core/CORE.md` §3.1); Scope C stays as written for an isolated node.
 

@@ -3,10 +3,10 @@ U1,MCU module (ESP32 + 4 MB flash + PCB antenna; modular FCC/CE),ESP32-WROOM-32E
 U2,10/100 Ethernet PHY (RMII; 50 MHz clock from the ESP32),LAN8720A-CP-TR,C45223,1,0.4230,0.4230,mirror,1000+ break; 0..85 C; the driver in the edge crate already supports it
 T1,10/100 LAN transformer with centre taps (PoE taken from the taps),H1102NLT,C20623173,1,0.1031,0.1031,mirror,4800+ break; not a PoE-rated part: validation item V2 in CORE.md
 J1,RJ45 jack (SMD; shielded; no magnetics; no LEDs),RJ-064-1,C7205199,1,0.1640,0.1640,mirror,10000+ break; SMD keeps the board single-process (no wave or hand solder)
-U3,802.3af PD interface (detection; classification; UVLO; inrush),TPS2376DDAR-H,C544899,1,0.5646,0.5646,mirror,1000+ break; the family the Olimex ESP32-POE uses
+U3,802.3af/at PD interface (detection; classification; UVLO; inrush),TPS2378DDAR,C337500,1,0.4474,0.4474,mirror,1000+ break; the part on the Olimex ESP32-POE Rev M2 schematic (verified)
 D1-D2,Bridge rectifier (one per pair set; either polarity; Mode A and B),MB6S,C2892564,2,0.0098,0.0196,mirror,6000+ break
 D3,TVS across the PD input,SMAJ58A,C698958,1,0.0241,0.0241,mirror,10000+ break
-U4,Buck converter 48 V to 3.3 V (non-isolated),TX4138,C329267,1,0.4019,0.4019,mirror,1000+ break; 4.5..60 V in; named in a third-party copy of the Olimex ESP32-POE BOM (snapshot)
+U4,Buck converter 48 V to 3.3 V (non-isolated),TX4138,C329267,1,0.4019,0.4019,mirror,1000+ break; 4.5..60 V in; the buck on the Olimex ESP32-POE Rev M2 schematic (verified); there it makes 5 V and here 3.3 V directly
 U5,Dynamic NFC tag (NFC Forum Type 5; I2C; open-drain GPO),ST25DV04KC-IE6S3,C3304276,1,0.4068,0.4068,mirror,1000+ break; antenna is a PCB trace loop (no part)
 -,Passives and small discretes (buck inductor; catch diode; bulk and decoupling capacitors; terminations; RGB LED; about 50 placements),various,,1,0.3500,0.3500,estimate,anchors read from the mirror: 22 uF 100 V $0.023; 1 nF 2 kV $0.011
 -,Bare PCB (4-layer FR-4; about 75 x 32 mm; includes the NFC loop),SV-CORE-A,,1,0.3500,0.3500,estimate,2-layer may be possible and is cheaper; decided at layout
