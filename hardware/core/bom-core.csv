@@ -1,0 +1,18 @@
+ref,item,mpn,lcsc,qty,unit_usd,ext_usd,status,note
+U1,MCU module (ESP32 + 4 MB flash + PCB antenna; modular FCC/CE),ESP32-WROOM-32E-N4,C701341,1,2.6226,2.6226,mirror,1300+ break; same module as the rack so the firmware and pin map carry over
+U2,10/100 Ethernet PHY (RMII; 50 MHz clock from the ESP32),LAN8720A-CP-TR,C45223,1,0.4230,0.4230,mirror,1000+ break; 0..85 C; the driver in the edge crate already supports it
+T1,10/100 LAN transformer with centre taps (PoE taken from the taps),H1102NLT,C20623173,1,0.1031,0.1031,mirror,4800+ break; not a PoE-rated part: validation item V2 in CORE.md
+J1,RJ45 jack (SMD; shielded; no magnetics; no LEDs),RJ-064-1,C7205199,1,0.1640,0.1640,mirror,10000+ break; SMD keeps the board single-process (no wave or hand solder)
+U3,802.3af PD interface (detection; classification; UVLO; inrush),TPS2376DDAR-H,C544899,1,0.5646,0.5646,mirror,1000+ break; the family the Olimex ESP32-POE uses
+D1-D2,Bridge rectifier (one per pair set; either polarity; Mode A and B),MB6S,C2892564,2,0.0098,0.0196,mirror,6000+ break
+D3,TVS across the PD input,SMAJ58A,C698958,1,0.0241,0.0241,mirror,10000+ break
+U4,Buck converter 48 V to 3.3 V (non-isolated),TX4138,C329267,1,0.4019,0.4019,mirror,1000+ break; 4.5..60 V in; named in a third-party copy of the Olimex ESP32-POE BOM (snapshot)
+U5,Dynamic NFC tag (NFC Forum Type 5; I2C; open-drain GPO),ST25DV04KC-IE6S3,C3304276,1,0.4068,0.4068,mirror,1000+ break; antenna is a PCB trace loop (no part)
+-,Passives and small discretes (buck inductor; catch diode; bulk and decoupling capacitors; terminations; RGB LED; about 50 placements),various,,1,0.3500,0.3500,estimate,anchors read from the mirror: 22 uF 100 V $0.023; 1 nF 2 kV $0.011
+-,Bare PCB (4-layer FR-4; about 75 x 32 mm; includes the NFC loop),SV-CORE-A,,1,0.3500,0.3500,estimate,2-layer may be possible and is cheaper; decided at layout
+-,SMT assembly (single-sided; all SMD; about 65 placements; AOI),,,1,0.6000,0.6000,estimate,replaced by the CM quote
+-,Programme; provision; functional test (about 45 s at one fixture),,,1,0.3000,0.3000,estimate,WI-050 and WI-060
+-,Enclosure (two-part snap-fit; light-transmitting status window; mount features moulded in),SV-CORE-ENC-A,,1,0.6000,0.6000,estimate,replaced by the moulder quote
+-,Mould tooling amortised over 10 000 units,,,1,0.6000,0.6000,estimate,assumes one family mould at about $6 000
+-,Label (QR + device id) and adhesive mounting pad,,,1,0.1200,0.1200,estimate,
+-,Yield loss (2 %) and bulk packaging,,,1,0.2000,0.2000,estimate,
