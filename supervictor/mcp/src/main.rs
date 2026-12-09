@@ -25,6 +25,8 @@ const INFO: ServerInfo = ServerInfo {
 async fn main() {
     // rustls needs exactly one process-wide crypto provider; `Client` builds
     // its config with ring explicitly, this just settles the default.
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let config = match Config::from_env() {

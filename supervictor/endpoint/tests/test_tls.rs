@@ -121,6 +121,8 @@ async fn start_server(pki: &Pki, store: Arc<dyn DeviceStore>) -> std::net::Socke
 }
 
 fn client_config(ca: &Path, identity: Option<(&Path, &Path)>) -> Arc<ClientConfig> {
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = rustls::RootCertStore::empty();
     for cert in CertificateDer::pem_file_iter(ca).unwrap() {

@@ -62,6 +62,8 @@ async fn main() {
 }
 
 pub async fn socket_app() -> Result<(), Box<dyn std::error::Error>> {
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let connector = create_connector()?;
