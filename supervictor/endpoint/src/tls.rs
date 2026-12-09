@@ -77,6 +77,8 @@ fn tls_err(what: &str, path: &Path, err: impl std::fmt::Display) -> AppError {
 /// Build the rustls server configuration: ring provider, TLS 1.2/1.3,
 /// client certificates required and verified against `client_ca`.
 pub fn server_config(paths: &TlsPaths) -> Result<Arc<ServerConfig>, AppError> {
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
     let provider = Arc::new(rustls::crypto::ring::default_provider());
 
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(&paths.cert)
