@@ -20,7 +20,7 @@ use mbedtls_rs::{Session, SessionConfig, TlsReference};
 use supervictor_common::firmware::{ChipId, Version};
 
 use super::http::{self, HeadError, MAX_HEAD_LEN};
-use super::install::{InstallError, Installer, Slot, SECTOR};
+use super::install::{InstallError, Installer, RawFlash, SectorError, Slot, SECTOR};
 use super::manifest::{self, Manifest, ManifestError};
 use super::policy::{self, BootDecision, State};
 use crate::app::tasks::API_PATH;
@@ -106,31 +106,28 @@ impl From<InstallError<partitions::Error>> for OtaError {
     }
 }
 
-/// Erase the sector at `offset`, then program `data` at its start.
-///
-/// The flash driver programs and nothing else since esp-bootloader-esp-idf
-/// 0.7 (the esp-storage driver before it erased on its own), and it takes
-/// whole 4-byte words. `offset` must be sector aligned and `data` at most
-/// one sector: the installer's sectors and the settings record's slots are
-/// both that. A tail that does not fill a word is padded with 0xFF, the
-/// erased value.
+impl RawFlash for AutoFlashRegion<'_, '_> {
+    type Error = partitions::Error;
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
+        AutoFlashRegion::erase(self, from, to)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
+        AutoFlashRegion::write(self, offset, data)
+    }
+}
+
+/// [`install::write_sector`](super::install::write_sector) on a partition:
+/// the flash driver programs and nothing else since esp-bootloader-esp-idf
+/// 0.7 (the esp-storage driver before it erased on its own).
 pub fn write_sector(
     region: &mut AutoFlashRegion<'_, '_>,
     offset: u32,
     data: &[u8],
 ) -> Result<(), partitions::Error> {
-    if offset % SECTOR as u32 != 0 || data.len() > SECTOR {
-        return Err(partitions::Error::NotAligned);
-    }
-    region.erase(offset, offset + SECTOR as u32)?;
-    let whole = data.len() & !3;
-    region.write(offset, &data[..whole])?;
-    if whole < data.len() {
-        let mut word = [0xFF_u8; 4];
-        word[..data.len() - whole].copy_from_slice(&data[whole..]);
-        region.write(offset + whole as u32, &word)?;
-    }
-    Ok(())
+    super::install::write_sector(region, offset, data).map_err(|e| match e {
+        SectorError::Misuse => partitions::Error::NotAligned,
+        SectorError::Flash(e) => e,
+    })
 }
 
 impl Slot for AutoFlashRegion<'_, 'static> {
