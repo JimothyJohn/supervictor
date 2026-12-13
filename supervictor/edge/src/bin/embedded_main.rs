@@ -14,7 +14,6 @@
 
 #![no_std]
 #![no_main]
-#![feature(impl_trait_in_assoc_type)]
 
 #[cfg(not(any(
     feature = "ethernet",
@@ -177,14 +176,43 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
 
     // Enable true RNG (needs RNG + ADC1 peripherals for entropy). Not on
     // the P4: esp-hal has no entropy source for it yet (network/tls.rs).
-    #[cfg(not(feature = "chip-esp32p4"))]
+    // From esp-hal 1.3 the classic ESP32's entropy source also claims I2S0.
+    #[cfg(not(any(feature = "chip-esp32p4", feature = "chip-esp32")))]
     let _trng_source = TrngSource::new(peripherals.RNG, peripherals.ADC1);
+    #[cfg(feature = "chip-esp32")]
+    let _trng_source = TrngSource::new(peripherals.RNG, peripherals.ADC1, peripherals.I2S0);
     let rng = Rng::new();
     let net_seed = (rng.random() as u64) << 32 | rng.random() as u64;
     let sim_seed = (rng.random() as u64) << 32 | rng.random() as u64;
 
     // esp-rtos drives its scheduler from the first CPU software interrupt.
     esp_rtos::start(timg0.timer0);
+
+    // Hardware crypto for mbedtls. Since mbedtls-rs 0.4 nothing turns it on
+    // implicitly: the accelerators are started and hooked here, before the
+    // first TLS context (the portal's or the uplink's) exists, and never
+    // stopped. The P4 and the S31 have no backend in mbedtls-rs-sys-esp and
+    // run mbedtls in software.
+    #[cfg(any(
+        feature = "chip-esp32",
+        feature = "chip-esp32c3",
+        feature = "chip-esp32s3"
+    ))]
+    {
+        use mbedtls_rs_sys_esp::{EspAccel, EspAccelQueue};
+        let accel = EspAccel::new()
+            .with_rsa(peripherals.RSA)
+            .with_aes(peripherals.AES);
+        // esp-hal has no driver for the classic ESP32's SHA peripheral.
+        #[cfg(not(feature = "chip-esp32"))]
+        let accel = accel.with_sha(peripherals.SHA);
+        let accel = make_static!(EspAccel<'static>, accel);
+        let queue = make_static!(EspAccelQueue<'static, 'static>, accel.start());
+        // SAFETY: no mbedtls call has run yet, and the queues that service
+        // the hooked algorithms live in statics, so they outlive every use.
+        // The guard is leaked so the hooks are never unregistered.
+        core::mem::forget(unsafe { queue.hook() });
+    }
 
     // --- Ethernet (primary): EMAC + LAN8710A over RMII, PoE-powered ---
     #[cfg(feature = "ethernet")]
