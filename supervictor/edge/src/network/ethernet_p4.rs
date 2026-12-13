@@ -2,6 +2,10 @@
 //! IP101GRI over RMII), on esp-hal's own Ethernet driver. Pin map and the
 //! reasons behind it: [`crate::board::p4_eth`].
 //!
+//! Also the uplink of the Helmsman node-s31-poe (`board-s31-poe`): the same
+//! PHY circuit on the ESP32-S31's EMAC, pins in [`crate::board::s31_poe`].
+//! GPIO numbers in the text below are the P4 board's.
+//!
 //! Bring-up sequence:
 //!
 //! 1. Pulse the PHY reset line and wait for it to settle. The PHY runs from
@@ -17,18 +21,35 @@
 use embassy_net::{Config, Runner, Stack, StackResources};
 use esp_hal::delay::Delay;
 use esp_hal::ethernet::clock::ExternalRefClock;
-use esp_hal::ethernet::mac::LinkState;
+use esp_hal::ethernet::mac::{LinkState, Speed};
 use esp_hal::ethernet::phy::generic::GenericPhy;
 use esp_hal::ethernet::phy::{MdioBus, Phy, PhyError};
 use esp_hal::ethernet::{Ethernet, EthernetDmaStorage, RmiiPinBundle};
 use esp_hal::gpio::Output;
-use esp_hal::peripherals::{
-    ETH, GPIO28, GPIO29, GPIO30, GPIO31, GPIO34, GPIO35, GPIO49, GPIO50, GPIO52,
-};
+use esp_hal::peripherals::ETH;
 use esp_hal::Async;
 use static_cell::{ConstStaticCell, StaticCell};
 
-use crate::board::p4_eth as board;
+use pads::{board, CrsDv, Mdc, Mdio, RefClk, Rxd0, Rxd1, TxEn, Txd0, Txd1};
+
+/// The board's pads by the signal each carries (Waveshare ESP32-P4-ETH).
+#[cfg(feature = "board-p4-eth")]
+mod pads {
+    pub use crate::board::p4_eth as board;
+    pub use esp_hal::peripherals::{
+        GPIO28 as CrsDv, GPIO29 as Rxd0, GPIO30 as Rxd1, GPIO31 as Mdc, GPIO34 as Txd0,
+        GPIO35 as Txd1, GPIO49 as TxEn, GPIO50 as RefClk, GPIO52 as Mdio,
+    };
+}
+/// The board's pads by the signal each carries (Helmsman node-s31-poe).
+#[cfg(feature = "board-s31-poe")]
+mod pads {
+    pub use crate::board::s31_poe as board;
+    pub use esp_hal::peripherals::{
+        GPIO12 as TxEn, GPIO13 as RefClk, GPIO15 as CrsDv, GPIO16 as Mdc, GPIO17 as Mdio,
+        GPIO18 as Rxd1, GPIO19 as Rxd0, GPIO8 as Txd0, GPIO9 as Txd1,
+    };
+}
 use crate::config::{EMAC_RX_FRAMES, EMAC_TX_FRAMES};
 
 pub use esp_hal::ethernet::Error;
@@ -133,7 +154,7 @@ impl Default for LoggedPhy {
 }
 
 impl Phy for LoggedPhy {
-    fn init<M: MdioBus>(&mut self, mdio: &mut M) -> Result<(), PhyError> {
+    fn init<M: MdioBus>(&mut self, mdio: &mut M, max_speed: Speed) -> Result<(), PhyError> {
         // Every address that answers, not just the first one the generic
         // driver adopts.
         for addr in 0..32u8 {
@@ -142,7 +163,7 @@ impl Phy for LoggedPhy {
                 esp_println::println!("MDIO: address {} answers, id1 {:04x}", addr, id);
             }
         }
-        self.inner.init(mdio)?;
+        self.inner.init(mdio, max_speed)?;
         self.dump(mdio, "after init");
         Ok(())
     }
@@ -172,26 +193,27 @@ impl Phy for LoggedPhy {
 }
 
 /// The RMII and management pins, typed so a wrong pad is a compile error.
-/// GPIO numbers are the board's ([`crate::board::p4_eth`]).
+/// GPIO numbers are the board's ([`crate::board::p4_eth`],
+/// [`crate::board::s31_poe`]).
 pub struct Pins {
     /// 50 MHz reference clock from the PHY.
-    pub ref_clk: GPIO50<'static>,
+    pub ref_clk: RefClk<'static>,
     /// Receive data 0.
-    pub rxd0: GPIO29<'static>,
+    pub rxd0: Rxd0<'static>,
     /// Receive data 1.
-    pub rxd1: GPIO30<'static>,
+    pub rxd1: Rxd1<'static>,
     /// Carrier sense / receive data valid.
-    pub crs_dv: GPIO28<'static>,
+    pub crs_dv: CrsDv<'static>,
     /// Transmit data 0.
-    pub txd0: GPIO34<'static>,
+    pub txd0: Txd0<'static>,
     /// Transmit data 1.
-    pub txd1: GPIO35<'static>,
+    pub txd1: Txd1<'static>,
     /// Transmit enable.
-    pub tx_en: GPIO49<'static>,
+    pub tx_en: TxEn<'static>,
     /// Management clock.
-    pub mdc: GPIO31<'static>,
+    pub mdc: Mdc<'static>,
     /// Management data.
-    pub mdio: GPIO52<'static>,
+    pub mdio: Mdio<'static>,
 }
 
 // DMA descriptor rings and frame buffers (about 1.5 KB per slot). Const
@@ -210,7 +232,7 @@ extern "C" fn _putchar(c: u8) {
 
 /// Bring up the PHY and the EMAC and build the embassy-net stack.
 ///
-/// `phy_reset` must be the GPIO51 output; `seed` feeds embassy-net's TCP
+/// `phy_reset` must be the board's PHY reset output (`PHY_RESET_GPIO`); `seed` feeds embassy-net's TCP
 /// sequence randomness. Returns the stack and its runner (spawn
 /// [`eth_net_task`] with it).
 pub fn init(

@@ -13,10 +13,9 @@ use embassy_time::{with_timeout, Duration, Instant};
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{
-    self, AppPartitionSubType, FlashRegion, PARTITION_TABLE_MAX_LEN,
+    self, AppPartitionSubType, AutoFlashRegion, FlashStorage, PARTITION_TABLE_MAX_LEN,
 };
 use esp_println::println;
-use esp_storage::FlashStorage;
 use mbedtls_rs::{Session, SessionConfig, TlsReference};
 use supervictor_common::firmware::{ChipId, Version};
 
@@ -42,6 +41,9 @@ pub const THIS_CHIP: ChipId = ChipId::Esp32S3;
 /// Chip this build runs on; a manifest for anything else is refused.
 #[cfg(feature = "chip-esp32p4")]
 pub const THIS_CHIP: ChipId = ChipId::Esp32P4;
+/// Chip this build runs on; a manifest for anything else is refused.
+#[cfg(feature = "chip-esp32s31")]
+pub const THIS_CHIP: ChipId = ChipId::Esp32S31;
 
 /// Per-read timeout while streaming the image.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -104,16 +106,43 @@ impl From<InstallError<partitions::Error>> for OtaError {
     }
 }
 
-impl Slot for FlashRegion<'_, 'static> {
+/// Erase the sector at `offset`, then program `data` at its start.
+///
+/// The flash driver programs and nothing else since esp-bootloader-esp-idf
+/// 0.7 (the esp-storage driver before it erased on its own), and it takes
+/// whole 4-byte words. `offset` must be sector aligned and `data` at most
+/// one sector: the installer's sectors and the settings record's slots are
+/// both that. A tail that does not fill a word is padded with 0xFF, the
+/// erased value.
+pub fn write_sector(
+    region: &mut AutoFlashRegion<'_, '_>,
+    offset: u32,
+    data: &[u8],
+) -> Result<(), partitions::Error> {
+    if offset % SECTOR as u32 != 0 || data.len() > SECTOR {
+        return Err(partitions::Error::NotAligned);
+    }
+    region.erase(offset, offset + SECTOR as u32)?;
+    let whole = data.len() & !3;
+    region.write(offset, &data[..whole])?;
+    if whole < data.len() {
+        let mut word = [0xFF_u8; 4];
+        word[..data.len() - whole].copy_from_slice(&data[whole..]);
+        region.write(offset + whole as u32, &word)?;
+    }
+    Ok(())
+}
+
+impl Slot for AutoFlashRegion<'_, 'static> {
     type Error = partitions::Error;
     fn capacity(&self) -> u32 {
         self.partition_size() as u32
     }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
-        FlashRegion::write(self, offset, data)
+        write_sector(self, offset, data)
     }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
-        FlashRegion::read(self, offset, buf)
+        AutoFlashRegion::read(self, offset, buf)
     }
 }
 

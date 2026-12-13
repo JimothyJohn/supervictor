@@ -6,8 +6,10 @@ pub mod espnow;
 /// Wired Ethernet uplink (EMAC + LAN8710A) for the ESP32-POE-ISO.
 #[cfg(feature = "ethernet")]
 pub mod ethernet;
-/// Wired Ethernet uplink (EMAC + IP101GRI) for the Waveshare ESP32-P4-ETH.
-#[cfg(feature = "board-p4-eth")]
+/// Wired Ethernet uplink (EMAC + IP101GRI) on esp-hal's own driver: the
+/// Waveshare ESP32-P4-ETH, and the Helmsman node-s31-poe, which carries the
+/// same PHY circuit on the ESP32-S31 (the module keeps its first board's name).
+#[cfg(any(feature = "board-p4-eth", feature = "board-s31-poe"))]
 pub mod ethernet_p4;
 /// HTTP request building and response parsing (no_std, zero-alloc).
 pub mod http;

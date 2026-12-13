@@ -16,13 +16,25 @@
 #![no_main]
 #![feature(impl_trait_in_assoc_type)]
 
-#[cfg(not(any(feature = "ethernet", feature = "wifi", feature = "board-p4-eth")))]
+#[cfg(not(any(
+    feature = "ethernet",
+    feature = "wifi",
+    feature = "board-p4-eth",
+    feature = "board-s31-poe"
+)))]
 compile_error!(
-    "supervictor-embedded needs a network interface: build with --features ethernet (primary), --features board-p4-eth or --features wifi"
+    "supervictor-embedded needs a network interface: build with --features ethernet (primary), --features board-p4-eth, --features board-s31-poe or --features wifi"
 );
 #[cfg(all(feature = "board-p4-eth", any(feature = "ethernet", feature = "wifi")))]
 compile_error!(
     "board-p4-eth is the whole interface on the ESP32-P4: it has no radio and no classic EMAC"
+);
+#[cfg(all(
+    feature = "board-s31-poe",
+    any(feature = "ethernet", feature = "wifi", feature = "board-p4-eth")
+))]
+compile_error!(
+    "board-s31-poe is the whole interface on the node-s31-poe board: wired only, the radio is never started"
 );
 
 use embassy_time::Timer;
@@ -41,13 +53,17 @@ use supervictor::app::tasks::app;
 use supervictor::config::*;
 use supervictor::settings::Settings;
 
-#[cfg(any(feature = "ethernet", feature = "board-p4-eth"))]
+#[cfg(any(
+    feature = "ethernet",
+    feature = "board-p4-eth",
+    feature = "board-s31-poe"
+))]
 use esp_hal::gpio::{Level, Output, OutputConfig};
 #[cfg(feature = "espnow")]
 use supervictor::network::espnow;
 #[cfg(feature = "ethernet")]
 use supervictor::network::ethernet;
-#[cfg(feature = "board-p4-eth")]
+#[cfg(any(feature = "board-p4-eth", feature = "board-s31-poe"))]
 use supervictor::network::ethernet_p4;
 
 #[cfg(all(feature = "wifi", not(feature = "ethernet")))]
@@ -124,7 +140,13 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
         [u8; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN],
         [0; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN]
     );
-    let mut flash = esp_storage::FlashStorage::new(peripherals.FLASH);
+    let mut flash = match esp_hal::flash::Flash::new(peripherals.FLASH, Default::default()) {
+        Ok(f) => f,
+        Err(e) => {
+            println!("FATAL: flash chip not recognised: {:?}", e);
+            halt().await;
+        }
+    };
     let settings: &'static Settings = make_static!(
         Settings,
         supervictor::settings::device::boot(&mut flash, pt_buf)
@@ -162,7 +184,7 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     let sim_seed = (rng.random() as u64) << 32 | rng.random() as u64;
 
     // esp-rtos drives its scheduler from the first CPU software interrupt.
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // --- Ethernet (primary): EMAC + LAN8710A over RMII, PoE-powered ---
     #[cfg(feature = "ethernet")]
@@ -183,20 +205,40 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
 
     // --- Ethernet on the ESP32-P4 (Waveshare ESP32-P4-ETH): EMAC + IP101GRI ---
     // Pins: board::p4_eth. The PHY supplies the reference clock.
-    #[cfg(feature = "board-p4-eth")]
+    // On the Helmsman node-s31-poe the same PHY circuit sits on the
+    // ESP32-S31's EMAC: pins in board::s31_poe.
+    #[cfg(any(feature = "board-p4-eth", feature = "board-s31-poe"))]
     let stack = {
-        let phy_reset = Output::new(peripherals.GPIO51, Level::Low, OutputConfig::default());
-        let pins = ethernet_p4::Pins {
-            ref_clk: peripherals.GPIO50,
-            rxd0: peripherals.GPIO29,
-            rxd1: peripherals.GPIO30,
-            crs_dv: peripherals.GPIO28,
-            txd0: peripherals.GPIO34,
-            txd1: peripherals.GPIO35,
-            tx_en: peripherals.GPIO49,
-            mdc: peripherals.GPIO31,
-            mdio: peripherals.GPIO52,
-        };
+        #[cfg(feature = "board-p4-eth")]
+        let (phy_reset, pins) = (
+            Output::new(peripherals.GPIO51, Level::Low, OutputConfig::default()),
+            ethernet_p4::Pins {
+                ref_clk: peripherals.GPIO50,
+                rxd0: peripherals.GPIO29,
+                rxd1: peripherals.GPIO30,
+                crs_dv: peripherals.GPIO28,
+                txd0: peripherals.GPIO34,
+                txd1: peripherals.GPIO35,
+                tx_en: peripherals.GPIO49,
+                mdc: peripherals.GPIO31,
+                mdio: peripherals.GPIO52,
+            },
+        );
+        #[cfg(feature = "board-s31-poe")]
+        let (phy_reset, pins) = (
+            Output::new(peripherals.GPIO14, Level::Low, OutputConfig::default()),
+            ethernet_p4::Pins {
+                ref_clk: peripherals.GPIO13,
+                rxd0: peripherals.GPIO19,
+                rxd1: peripherals.GPIO18,
+                crs_dv: peripherals.GPIO15,
+                txd0: peripherals.GPIO8,
+                txd1: peripherals.GPIO9,
+                tx_en: peripherals.GPIO12,
+                mdc: peripherals.GPIO16,
+                mdio: peripherals.GPIO17,
+            },
+        );
         let (stack, runner) = match ethernet_p4::init(peripherals.ETH, pins, phy_reset, net_seed) {
             Ok(parts) => parts,
             Err(e) => {

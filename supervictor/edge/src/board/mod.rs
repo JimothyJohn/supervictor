@@ -6,6 +6,9 @@
 /// Not an `active` candidate: it has its own interface feature
 /// (`board-p4-eth`) and network module (`network::ethernet_p4`).
 pub mod p4_eth;
+/// Helmsman node-s31-poe: the S31's EMAC with the same PHY circuit as
+/// [`p4_eth`]. Not an `active` candidate either (`board-s31-poe`).
+pub mod s31_poe;
 /// Olimex ESP32-POE2: POE-ISO's pin map with the RMII clock on GPIO0.
 pub mod poe2;
 /// Olimex ESP32-POE-ISO: pin map, APLL clock math, and RMII bring-up.

@@ -7,10 +7,9 @@
 //! push) will go through whoever holds the driver then.
 
 use esp_bootloader_esp_idf::partitions::{
-    self, DataPartitionSubType, PartitionType, PARTITION_TABLE_MAX_LEN,
+    self, DataPartitionSubType, FlashStorage, PartitionType, PARTITION_TABLE_MAX_LEN,
 };
 use esp_println::println;
-use esp_storage::FlashStorage;
 
 use super::record::{self, Found, Slot, LEN};
 use super::Settings;
@@ -77,8 +76,8 @@ impl Store {
         record::encode(settings, seq, &mut frame);
         {
             let mut region = nvs_region(flash, pt_buf)?;
-            region
-                .write(slot.offset(), &frame)
+            // Each slot is its own sector (record::SLOT_STRIDE).
+            crate::ota::device::write_sector(&mut region, slot.offset(), &frame)
                 .map_err(|_| StoreError::Flash)?;
             // Read back: a write that did not take must not become "current".
             let mut check = [0u8; LEN];
@@ -101,7 +100,7 @@ impl Store {
 fn nvs_region<'a, 'd>(
     flash: &'a mut FlashStorage<'d>,
     pt_buf: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
-) -> Result<partitions::FlashRegion<'a, 'd>, StoreError> {
+) -> Result<partitions::AutoFlashRegion<'a, 'd>, StoreError> {
     let table =
         partitions::read_partition_table(flash, pt_buf).map_err(|_| StoreError::NoPartition)?;
     let entry = table
@@ -110,7 +109,7 @@ fn nvs_region<'a, 'd>(
     if entry.len() < record::SPAN {
         return Err(StoreError::TooSmall);
     }
-    Ok(entry.as_flash_region(flash))
+    Ok(entry.as_auto_flash_region(flash))
 }
 
 /// What boot runs: the record on flash, else the baked values written

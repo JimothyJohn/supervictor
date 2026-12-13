@@ -112,7 +112,7 @@ pub fn load_certificates(server_name: &CStr) -> ClientSessionConfig<'_> {
 
     ClientSessionConfig {
         ca_chain,
-        creds,
+        authentication: creds.map(Into::into),
         server_name: Some(server_name),
         min_version: match option_env!("TLS_VERSION") {
             Some("1.3") => TlsVersion::Tls1_3,

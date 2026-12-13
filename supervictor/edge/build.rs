@@ -29,7 +29,10 @@ fn main() {
         if ethernet_only && target == "xtensa-esp32-none-elf" {
             compile_printf_shim("xtensa-esp32-elf", &["-mlongcalls"]);
         }
-        if std::env::var_os("CARGO_FEATURE_BOARD_P4_ETH").is_some()
+        // The node-s31-poe (ESP32-S31) is the same case as the P4: same
+        // target, wired only, never a radio blob in the link.
+        if (std::env::var_os("CARGO_FEATURE_BOARD_P4_ETH").is_some()
+            || std::env::var_os("CARGO_FEATURE_BOARD_S31_POE").is_some())
             && target == "riscv32imafc-unknown-none-elf"
         {
             let abi = ["-march=rv32imafc", "-mabi=ilp32f"];

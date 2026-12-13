@@ -35,8 +35,7 @@ chip-esp32 = [
   "esp-rtos?/esp32",
   "esp-radio?/esp32",
   "esp-bootloader-esp-idf?/esp32",
-  "esp-storage?/esp32",
-  "mbedtls-rs?/esp32",
+  "mbedtls-rs-sys-esp/esp32",
 ]
 chip-esp32c3 = [
   "esp-hal?/esp32c3",
@@ -45,8 +44,7 @@ chip-esp32c3 = [
   "esp-rtos?/esp32c3",
   "esp-radio?/esp32c3",
   "esp-bootloader-esp-idf?/esp32c3",
-  "esp-storage?/esp32c3",
-  "mbedtls-rs?/esp32c3",
+  "mbedtls-rs-sys-esp/esp32c3",
 ]
 # ESP32-S3 (Xtensa LX7; e.g. the Seeed XIAO ESP32S3 Sense) ↔
 # xtensa-esp32s3-none-elf. WiFi only; the console is the native
@@ -58,8 +56,7 @@ chip-esp32s3 = [
   "esp-rtos?/esp32s3",
   "esp-radio?/esp32s3",
   "esp-bootloader-esp-idf?/esp32s3",
-  "esp-storage?/esp32s3",
-  "mbedtls-rs?/esp32s3",
+  "mbedtls-rs-sys-esp/esp32s3",
 ]
 # ESP32-P4 (RISC-V HP core, no radio; revision 3.0 and later only) ↔
 # riscv32imafc-unknown-none-elf. Wired only: `board-p4-eth` implies it.
@@ -71,10 +68,23 @@ chip-esp32p4 = [
   "esp-backtrace?/esp32p4",
   "esp-rtos?/esp32p4",
   "esp-bootloader-esp-idf?/esp32p4",
-  "esp-storage?/esp32p4",
   "mbedtls-rs?/use-gcc",
   "mbedtls-rs?/force-esp-riscv-gcc",
   "dep:rand_core",
+]
+# ESP32-S31 (RISC-V, dual core; the ESP32-S31-WROOM-3 module on the Helmsman
+# node-s31-poe board) <-> riscv32imafc-unknown-none-elf, the P4's target.
+# Wired only: `board-s31-poe` implies it. The chip has a radio and this
+# firmware never starts it. As on the P4, mbedtls has no prebuilt library
+# and no hardware hooks for it, so its C sources are compiled for the target.
+chip-esp32s31 = [
+  "esp-hal?/esp32s31",
+  "esp-alloc?/esp32s31",
+  "esp-backtrace?/esp32s31",
+  "esp-rtos?/esp32s31",
+  "esp-bootloader-esp-idf?/esp32s31",
+  "mbedtls-rs?/use-gcc",
+  "mbedtls-rs?/force-esp-riscv-gcc",
 ]
 # Base embedded runtime (no network interface). The supervictor-embedded bin
 # additionally needs exactly one interface feature: `ethernet` (primary — the
@@ -92,8 +102,6 @@ embedded = [
   "embedded-io-async",
   "mbedtls-rs",
   "esp-bootloader-esp-idf",
-  "esp-storage",
-  "embedded-storage",
   "static_cell",
 ]
 wifi = ["embedded", "esp-radio", "esp-rtos/esp-radio"]
@@ -107,6 +115,11 @@ board-poe2 = ["ethernet"]
 # Its own interface feature, not a variant of `ethernet`: that one is the
 # classic-ESP32 EMAC through ph-esp32-mac.
 board-p4-eth = ["embedded", "chip-esp32p4", "embassy-net-driver"]
+# Helmsman node-s31-poe (helmsman-hardware, docs/netlist.md): the S31's EMAC
+# + IP101GRI over RMII, the PHY circuit of the Waveshare ESP32-P4-ETH on the
+# S31's fixed RMII pads (src/board/s31_poe.rs). Same driver and network
+# module as `board-p4-eth`.
+board-s31-poe = ["embedded", "chip-esp32s31", "embassy-net-driver"]
 # ESP-NOW beside the wired uplink (the mesh's first module, docs/MESH.md):
 # beacons on the WiFi radio next to
 # the wired EMAC uplink. Stacks on `ethernet` (or `board-poe2`); the radio
@@ -149,8 +162,8 @@ embassy-net = { version = "0.9.1", features = [
 tokio = { version = "1.0", optional = true, features = ["full"] }
 
 embedded-io-async = { version = "0.7.0", optional = true }
-esp-alloc = { version = "0.11", optional = true }
-esp-backtrace = { version = "0.20", features = [
+esp-alloc = { version = "0.12", optional = true }
+esp-backtrace = { version = "0.21", features = [
   "panic-handler",
   "println",
 ], optional = true }
@@ -158,18 +171,18 @@ esp-backtrace = { version = "0.20", features = [
 # 0.11, esp-bootloader-esp-idf 0.6 and mbedtls-rs 0.3 all require esp-hal
 # ~1.2, the first line with the ESP32-P4. esp-radio's release for it is
 # still a beta (pinned exactly below; 1.0.0-beta.2 was yanked).
-esp-hal = { version = "1.2", default-features = false, features = [
+esp-hal = { version = "1.3", default-features = false, features = [
   "log-04",
   "unstable",
   "exception-handler",
 ], optional = true }
-esp-println = { version = "0.18", features = [
+esp-println = { version = "0.19", features = [
   "log-04",
 ], optional = true }
 embassy-executor = { version = "0.10", optional = true }
 embassy-time = { version = "0.5.0", features = ["generic-queue-8"], optional = true }
-esp-rtos = { version = "0.4", features = ["embassy"], optional = true }
-esp-radio = { version = "=1.0.0-beta.1", features = [
+esp-rtos = { version = "0.5", features = ["embassy"], optional = true }
+esp-radio = { version = "=1.0.0-rc.0", features = [
   "wifi",
   "log-04",
   "unstable",
@@ -180,10 +193,18 @@ heapless = { version = "0.9.3", default-features = false, features = ["serde"] }
 static_cell = { version = "2.1.0", optional = true, features = ["nightly"] }
 serde = { version = "1.0.219", default-features = false, features = ["alloc"] }
 serde-json-core = "0.7.0"
-# crates.io since 2026-06 (was a git pin on the pre-release tree); 0.2 is the
-# release for esp-hal 1.1, 0.3 needs 1.2. The chip-* features forward the chip
-# so the hardware SHA / bignum hooks stay on.
-mbedtls-rs = { version = "0.3", optional = true, features = ["log"] }
+# mbedtls-rs 0.4 (crates.io, 2026-11-27) with its ESP hardware acceleration
+# moved out to mbedtls-rs-sys-esp, whose only release (0.1.0) requires
+# esp-hal ~1.2. Upstream moved it to esp-hal 1.3 on 2026-12-13 (#197), not
+# released yet: all three crates are pinned to that commit, because a git
+# mbedtls-rs-sys-esp brings its own mbedtls-rs-sys and two copies cannot
+# link. Back to crates.io when mbedtls-rs-sys-esp > 0.1.0 appears;
+# Dependabot cannot watch a git dependency.
+mbedtls-rs = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "88545791d94df39debec8f3e687f727d312fbe17", optional = true, features = ["log"] }
+# RSA / AES (and SHA where esp-hal drives it) on the chip's accelerators,
+# for the chips that crate knows: the chip-* features enable it. The P4 and
+# the S31 run mbedtls in software.
+mbedtls-rs-sys-esp = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "88545791d94df39debec8f3e687f727d312fbe17", optional = true }
 # ESP32 EMAC (wired Ethernet) driver. crates.io 0.1.1 cannot detect any PHY —
 # MDIO reads are broken (fixed upstream in photon-circus/ph-esp32-mac#4) and it
 # calls the esp-hal 1.0 interrupt API (ported in #5). Both merged 2026-07-25
@@ -207,13 +228,9 @@ embassy-net-driver = { version = "0.2", optional = true }
 # we name; it moves with the esp-hal line (.github/dependabot.yml ignores it).
 # esp-rom-sys pulls its own esp32 0.41, which is upstream's to converge.
 esp32 = { version = "0.41", optional = true }
-esp-bootloader-esp-idf = { version = "0.6", optional = true }
-# OTA (src/ota): the SPI-flash driver esp-bootloader-esp-idf's
-# FlashRegion/OtaUpdater sit on. 0.10 is the line that pairs with esp-hal 1.2.
-esp-storage = { version = "0.10", optional = true }
-# The Storage/ReadStorage traits FlashRegion speaks (in the lock via both
-# crates above).
-embedded-storage = { version = "0.3.1", optional = true }
+# unstable-hal: since 0.7 the partition and OTA APIs sit on esp-hal's
+# unstable flash driver and are compiled out without it.
+esp-bootloader-esp-idf = { version = "0.7", optional = true, features = ["unstable-hal"] }
 # OTA image digests, software: mbedtls-rs-sys owns the SHA peripheral on
 # the chips where it is used, and the download must hash while TLS runs.
 # 0.11 is the endpoint's version (one copy across the workspace's own

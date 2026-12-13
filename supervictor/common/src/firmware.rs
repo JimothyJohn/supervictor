@@ -36,15 +36,18 @@ pub enum ChipId {
     Esp32S3,
     /// ESP32-P4 (RISC-V, no radio; the Waveshare ESP32-P4-ETH).
     Esp32P4,
+    /// ESP32-S31 (RISC-V; the Helmsman node-s31-poe board).
+    Esp32S31,
 }
 
 impl ChipId {
     /// Every chip the fleet runs.
-    pub const ALL: [ChipId; 4] = [
+    pub const ALL: [ChipId; 5] = [
         ChipId::Esp32,
         ChipId::Esp32C3,
         ChipId::Esp32S3,
         ChipId::Esp32P4,
+        ChipId::Esp32S31,
     ];
 
     /// Wire value in the image header (`esp_chip_id_t`).
@@ -54,6 +57,8 @@ impl ChipId {
             ChipId::Esp32C3 => 0x0005,
             ChipId::Esp32S3 => 0x0009,
             ChipId::Esp32P4 => 0x0012,
+            // ESP-IDF esp_app_format.h, ESP_CHIP_ID_ESP32S31.
+            ChipId::Esp32S31 => 0x0020,
         }
     }
 
@@ -64,17 +69,19 @@ impl ChipId {
             0x0005 => Some(ChipId::Esp32C3),
             0x0009 => Some(ChipId::Esp32S3),
             0x0012 => Some(ChipId::Esp32P4),
+            0x0020 => Some(ChipId::Esp32S31),
             _ => None,
         }
     }
 
-    /// Manifest / API token (`esp32`, `esp32c3`, `esp32s3`, `esp32p4`).
+    /// Manifest / API token (`esp32`, `esp32c3`, `esp32s3`, `esp32p4`, `esp32s31`).
     pub const fn label(self) -> &'static str {
         match self {
             ChipId::Esp32 => "esp32",
             ChipId::Esp32C3 => "esp32c3",
             ChipId::Esp32S3 => "esp32s3",
             ChipId::Esp32P4 => "esp32p4",
+            ChipId::Esp32S31 => "esp32s31",
         }
     }
 
@@ -85,6 +92,7 @@ impl ChipId {
             "esp32c3" => Some(ChipId::Esp32C3),
             "esp32s3" => Some(ChipId::Esp32S3),
             "esp32p4" => Some(ChipId::Esp32P4),
+            "esp32s31" => Some(ChipId::Esp32S31),
             _ => None,
         }
     }
