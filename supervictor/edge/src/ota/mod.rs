@@ -35,3 +35,5 @@ mod install_tests;
 mod partitions_tests;
 #[cfg(test)]
 mod policy_tests;
+#[cfg(test)]
+mod sector_tests;

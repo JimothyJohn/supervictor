@@ -27,3 +27,5 @@ mod p4_eth_tests;
 mod poe2_tests;
 #[cfg(test)]
 mod poe_iso_tests;
+#[cfg(test)]
+mod s31_poe_tests;

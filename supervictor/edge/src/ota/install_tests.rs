@@ -422,3 +422,69 @@ proptest! {
         prop_assert!(slot.writes.iter().all(|(o, n)| *o as usize + n <= size.div_ceil(SECTOR) * SECTOR));
     }
 }
+
+// ── ESP32-S31 (Helmsman node-s31-poe) ────────────────────────────────
+
+/// Feed an image of `img_chip` to an installer whose manifest says
+/// `manifest_chip`, then finish.
+fn install_cross(img_chip: ChipId, manifest_chip: ChipId) -> Result<Verified, InstallError<Fault>> {
+    let img = image(img_chip, 9000, 20);
+    let m = manifest_for(&img, manifest_chip);
+    let mut buf = [0u8; SECTOR];
+    let mut inst = Installer::new(MemSlot::new(CAP), &mut buf, &m)?;
+    inst.feed(&img)?;
+    inst.finish()
+}
+
+#[test]
+fn s31_image_installs_under_an_s31_manifest() {
+    let v = install_cross(ChipId::Esp32S31, ChipId::Esp32S31).unwrap();
+    assert_eq!(v.size, 9000);
+}
+
+#[test]
+fn s31_manifest_refuses_every_other_chip_at_the_header() {
+    for chip in ChipId::ALL {
+        if chip == ChipId::Esp32S31 {
+            continue;
+        }
+        let img = image(chip, 9000, 21);
+        let m = manifest_for(&img, ChipId::Esp32S31);
+        let mut buf = [0u8; SECTOR];
+        let mut inst = Installer::new(MemSlot::new(CAP), &mut buf, &m).unwrap();
+        assert_eq!(
+            inst.feed(&img[..HEADER_LEN]),
+            Err(InstallError::ChipMismatch),
+            "{chip:?} image under an S31 manifest"
+        );
+    }
+}
+
+#[test]
+fn s31_image_is_refused_under_every_other_manifest() {
+    for chip in ChipId::ALL {
+        if chip == ChipId::Esp32S31 {
+            continue;
+        }
+        assert_eq!(
+            install_cross(ChipId::Esp32S31, chip).unwrap_err(),
+            InstallError::ChipMismatch,
+            "S31 image under a {chip:?} manifest"
+        );
+    }
+}
+
+#[test]
+fn every_chip_label_parses_off_the_wire_manifest() {
+    // The wire manifest's chip field is what the endpoint serves; the S31's
+    // label is the longest in the fleet.
+    for chip in ChipId::ALL {
+        let body = std::format!(
+            r#"{{"version":"0.2.0","size":9000,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","chip":"{}","uploaded_at":"2026-12-13T00:00:00+00:00"}}"#,
+            chip.label()
+        );
+        let m = Manifest::parse(body.as_bytes())
+            .unwrap_or_else(|e| panic!("{chip:?} ({}): {e:?}", chip.label()));
+        assert_eq!(m.chip, chip);
+    }
+}
