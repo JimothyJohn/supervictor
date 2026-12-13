@@ -9,6 +9,7 @@ cargo run --bin supervictor-embedded --features wifi,chip-esp32   # WiFi fallbac
 cargo run --bin supervictor-embedded --features wifi,chip-esp32c3 --target riscv32imc-unknown-none-elf   # ESP32-C3 (riscv)
 cargo run --bin supervictor-embedded --features wifi,chip-esp32s3 --target xtensa-esp32s3-none-elf      # ESP32-S3 (XIAO ESP32S3 Sense; USB-Serial-JTAG console; 144 KB heap, PSRAM unused)
 cargo run --bin supervictor-embedded --features board-p4-eth --target riscv32imafc-unknown-none-elf  # ESP32-P4 (Waveshare ESP32-P4-ETH; needs riscv32-esp-elf-gcc on PATH, partitions-p4.csv)
+cargo build --bin supervictor-embedded --features board-s31-poe --target riscv32imafc-unknown-none-elf  # ESP32-S31 (Helmsman node-s31-poe; same GCC and table as the P4; builds, never run: no board yet)
 cargo run --bin supervictor-desktop --features desktop     # Desktop mTLS test client
 
 # Host-side test/lint run from the REPO ROOT, not this dir — this dir's
@@ -20,7 +21,9 @@ cargo clippy -p supervictor-edge --all-targets --target aarch64-apple-darwin   #
 The default target is `xtensa-esp32-none-elf` (Olimex ESP32-POE-ISO). It
 needs the esp-rs fork toolchain: `espup install --targets esp32`, then
 `. ~/export-esp.sh` so `xtensa-esp32-elf-gcc` (the linker) is on PATH —
-`Quickstart install` handles this. The same toolchain builds the ESP32-C3
+`Quickstart install` handles this. The esp-hal 1.3 crate set needs rustc
+1.100, so an `esp` toolchain older than 1.100.0.0 fails on every embedded
+shape (`rustup run esp rustc --version`; `espup update`). The same toolchain builds the ESP32-C3
 (riscv) — embedded builds pick exactly one `chip-esp32` / `chip-esp32c3`
 feature matched to the `--target` (`ethernet` implies `chip-esp32`; only
 the classic ESP32 has an EMAC).
@@ -88,13 +91,23 @@ block until reboot and still echoes it.
   The EMAC driver is `ph-esp32-mac` pinned to the upstream merge commit of
   its esp-hal 1.1 port (photon-circus/ph-esp32-mac#5, stacked on the
   MDIO-read fix #4); no release carries either yet. It builds and runs
-  against esp-hal 1.2 unchanged (poe-iso-rack-03, 2026-11-24).
-- `board-p4-eth` — the ESP32-P4's EMAC + IP101GRI through esp-hal 1.2's own
+  against esp-hal 1.2 unchanged (poe-iso-rack-03, 2026-11-24); against
+  esp-hal 1.3 it builds and has not been run.
+- `board-p4-eth` — the ESP32-P4's EMAC + IP101GRI through esp-hal's own
   Ethernet driver (`src/board/p4_eth.rs`, `src/network/ethernet_p4.rs`).
   The PHY clocks the MAC (50 MHz into GPIO50). mbedtls is compiled from
   source for this target with `riscv32-esp-elf-gcc` (`scripts/_lib.sh`
   `need_riscv_gcc` finds it under `~/.espressif/tools`); the P4 has no
   true RNG driver yet, so it is a staging board (docs/OTA.md).
+- `board-s31-poe` — the ESP32-S31 on Helmsman's node-s31-poe board: the
+  same driver and module as the P4 (`network::ethernet_p4` serves both;
+  the pins are in `src/board/s31_poe.rs`, from the board's netlist), RMII
+  on GPIO8-19 with the PHY clocking the MAC on GPIO13, PHY reset on GPIO14.
+  mbedtls in software, compiled like the P4's. It uses the chip's true RNG.
+  No board exists yet: the image builds and links and has never run.
+- Hardware crypto (RSA, AES, and SHA except on the classic ESP32) is
+  started explicitly at boot in `embedded_main.rs` (`mbedtls-rs-sys-esp`);
+  mbedtls-rs 0.4 no longer does it implicitly. esp32, c3 and s3 only.
 - `wifi` (fallback) — esp-radio station mode.
 
 ## no_std Constraints

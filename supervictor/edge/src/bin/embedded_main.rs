@@ -132,9 +132,9 @@ async fn main(spawner: embassy_executor::Spawner) -> ! {
     // Settings (network, endpoint, device id) from the nvs partition,
     // seeded from the image on first boot (settings::device). Read before
     // OTA takes the flash driver for good; the record lives in a static for
-    // the life of the board. One driver for both: esp-storage sizes the
-    // flash chip when a driver is made, and on the ESP32-P4 a second one
-    // made after the first had written came up unable to read (2026-11-23).
+    // the life of the board. One driver for both: the FLASH peripheral is
+    // taken once, and on the ESP32-P4 a second esp-storage driver made
+    // after the first had written came up unable to read (2026-11-23).
     let pt_buf = make_static!(
         [u8; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN],
         [0; esp_bootloader_esp_idf::partitions::PARTITION_TABLE_MAX_LEN]

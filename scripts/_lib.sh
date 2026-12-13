@@ -53,7 +53,7 @@ need_admin() {
         || fail "admin cert missing at $ADMIN_PEM — ADMIN=<name>, or issue one: ./Quickstart certs admin $ADMIN"
 }
 
-# ESP32-P4 builds compile mbedtls and two small C files with Espressif's
+# ESP32-P4 and ESP32-S31 builds compile mbedtls and two small C files with Espressif's
 # RISC-V GCC (no prebuilt library exists for the chip). espup installs it
 # under ~/.espressif/tools but ~/export-esp.sh only exports the Xtensa one.
 need_riscv_gcc() {

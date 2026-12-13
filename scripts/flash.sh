@@ -12,7 +12,7 @@
 #             on the single-binary path; nothing answers there until it exists.
 #
 # Which firmware, which port:
-#   FEATURES     board-poe2 | ethernet | board-p4-eth | wifi,chip-esp32 | wifi,chip-esp32c3 | wifi,chip-esp32s3.
+#   FEATURES     board-poe2 | ethernet | board-p4-eth | board-s31-poe | wifi,chip-esp32 | wifi,chip-esp32c3 | wifi,chip-esp32s3.
 #                Default: the device's row in certs/rack-inventory.tsv (INVENTORY);
 #                otherwise required. `sim` (the telemetry simulator) is added
 #                unless SIM=0: the rack has no sensors, so a bench image keeps
@@ -32,7 +32,7 @@
 #                resetting the board.
 #
 # Partition table: supervictor/edge/partitions.csv (OTA A/B layout; the
-# ESP32-P4 boards take partitions-p4.csv, the same layout with 7.94 MB slots
+# ESP32-P4 and ESP32-S31 boards take partitions-p4.csv, the same layout with 7.94 MB slots
 # for their 16 / 32 MB flash). espflash
 # writes the app to ota_0 and otadata is erased on every USB flash, so the
 # bootloader boots what was just written even on a board that had OTA'd into
@@ -58,7 +58,7 @@ need cargo espflash strings
 if [ -z "${FEATURES:-}" ] && [ -f "$INVENTORY" ]; then
     FEATURES="$(awk -F'\t' -v d="$DEVICE" 'NR > 1 && $1 == d { print $4; exit }' "$INVENTORY")"
 fi
-[ -n "${FEATURES:-}" ] || fail "FEATURES unset and $DEVICE has no row in $INVENTORY — FEATURES=board-poe2|ethernet|board-p4-eth|wifi,chip-esp32|wifi,chip-esp32c3|wifi,chip-esp32s3"
+[ -n "${FEATURES:-}" ] || fail "FEATURES unset and $DEVICE has no row in $INVENTORY — FEATURES=board-poe2|ethernet|board-p4-eth|board-s31-poe|wifi,chip-esp32|wifi,chip-esp32c3|wifi,chip-esp32s3"
 
 # Telemetry simulator: the rack has no sensors yet, so bench images keep the
 # simulated traces (feature `sim`, off in Cargo by default — a production
@@ -70,6 +70,7 @@ case "$FEATURES" in
 *chip-esp32c3*) RTARGET=riscv32imc-unknown-none-elf; CHIP=esp32c3 ;;
 *chip-esp32s3*) RTARGET=xtensa-esp32s3-none-elf;     CHIP=esp32s3 ;;
 *board-p4-eth*) RTARGET=riscv32imafc-unknown-none-elf; CHIP=esp32p4 ;;
+*board-s31-poe*) RTARGET=riscv32imafc-unknown-none-elf; CHIP=esp32s31 ;;
 *)              RTARGET=xtensa-esp32-none-elf;       CHIP=esp32 ;;
 esac
 
@@ -98,7 +99,7 @@ if [ -f "$HOME/export-esp.sh" ]; then
     # shellcheck source=/dev/null
     . "$HOME/export-esp.sh" >/dev/null 2>&1 || true
 fi
-[ "$CHIP" != esp32p4 ] || need_riscv_gcc
+case "$CHIP" in esp32p4|esp32s31) need_riscv_gcc ;; esac
 
 log "$DEVICE -> $TARGET_ENV  HOST=$HOST API_PATH=$API_PATH CA_PATH=$CA_PATH  features=$FEATURES  port=$SERIAL_PORT"
 cd "$FW_ROOT/supervictor/edge"
@@ -112,7 +113,7 @@ ELF="$FW_ROOT/target/$RTARGET/debug/supervictor-embedded"
 strings "$ELF" | grep -F -- "$HOST" >/dev/null || fail "baked HOST not found in $ELF — the build did not pick up the env"
 
 PARTITIONS="$FW_ROOT/supervictor/edge/partitions.csv"
-[ "$CHIP" != esp32p4 ] || PARTITIONS="$FW_ROOT/supervictor/edge/partitions-p4.csv"
+case "$CHIP" in esp32p4|esp32s31) PARTITIONS="$FW_ROOT/supervictor/edge/partitions-p4.csv" ;; esac
 [ -f "$PARTITIONS" ] || fail "partition table missing at $PARTITIONS"
 for attempt in 1 2 3; do
     if espflash flash --chip "$CHIP" --port "$SERIAL_PORT" --partition-table "$PARTITIONS" --erase-parts otadata "$ELF"; then break; fi

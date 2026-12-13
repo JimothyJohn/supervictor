@@ -19,6 +19,9 @@ runner = "espflash flash --monitor --partition-table partitions.csv"
 # ESP32-P4 (Waveshare ESP32-P4-ETH): --features board-p4-eth
 #   --target riscv32imafc-unknown-none-elf. 16 or 32 MB flash, its own A/B table
 #   with 7.94 MB slots (partitions-p4.csv).
+# ESP32-S31 (Helmsman node-s31-poe): --features board-s31-poe, the same
+#   target, GCC and table (16 MB flash). `cargo run` here would call espflash
+#   without --chip; scripts/flash.sh passes it.
 [target.riscv32imafc-unknown-none-elf]
 runner = "espflash flash --monitor --partition-table partitions-p4.csv"
 

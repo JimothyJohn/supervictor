@@ -146,6 +146,29 @@ the RISC-V GCC from the device's `board-p4-eth` inventory row;
   ready, link, DHCP, mTLS uplinks to staging (`p4-rack-01`). **Not yet:**
   an OTA end to end, a rollback, a soak.
 
+## ESP32-S31 boards (2026-12-13)
+
+Helmsman's node-s31-poe (ESP32-S31-WROOM-3, 16 MB flash, IP101GRI over
+RMII) builds with `--features board-s31-poe --target
+riscv32imafc-unknown-none-elf` and takes the P4's table
+(`partitions-p4.csv`). `scripts/flash.sh` and `scripts/ota-push.sh` pick
+the target, the table, the RISC-V GCC and `--chip esp32s31` from a
+`board-s31-poe` inventory row.
+
+- **Nothing here has run.** No S31 board exists yet. The image builds and
+  links, and `espflash save-image --chip esp32s31` writes an app image
+  whose header carries chip id 0x0020. Boot, link, DHCP, TLS, settings and
+  OTA are all unproven on this chip.
+- **The endpoint must know the chip.** `ChipId::Esp32S31` (0x0020) ships
+  with this change; as with the P4, an older endpoint answers an S31
+  upload with 422.
+- **It moved the whole fleet's crates.** The S31's Ethernet exists only
+  from esp-hal 1.3, and that line replaced the flash driver: a write no
+  longer erases, so every sector written by OTA and by the settings record
+  now goes through `ota::device::write_sector` (erase, then write, on
+  every chip). The classic boards need an OTA and a settings write on the
+  rack before an image from this line goes to production.
+
 ## The model: pull, never push
 
 There is no "flash a device at IP X." Devices are DHCP/NAT'd, run no
