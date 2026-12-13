@@ -121,6 +121,8 @@ impl Client {
             )
         })?;
 
+        #[allow(deprecated)]
+        // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut tls = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()

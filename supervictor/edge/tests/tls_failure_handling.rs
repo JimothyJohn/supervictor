@@ -12,6 +12,7 @@ use tokio_rustls::TlsConnector;
 
 static CRYPTO_INIT: Once = Once::new();
 
+#[allow(deprecated)] // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
 fn ensure_crypto_provider() {
     CRYPTO_INIT.call_once(|| {
         rustls::crypto::ring::default_provider()
