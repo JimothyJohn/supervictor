@@ -66,12 +66,14 @@ pub fn write_sector<F: RawFlash>(
     offset: u32,
     data: &[u8],
 ) -> Result<(), SectorError<F::Error>> {
-    if !offset.is_multiple_of(SECTOR as u32) || data.len() > SECTOR {
+    let end = offset.checked_add(SECTOR as u32);
+    let (true, Some(end)) = (
+        offset.is_multiple_of(SECTOR as u32) && data.len() <= SECTOR,
+        end,
+    ) else {
         return Err(SectorError::Misuse);
-    }
-    flash
-        .erase(offset, offset + SECTOR as u32)
-        .map_err(SectorError::Flash)?;
+    };
+    flash.erase(offset, end).map_err(SectorError::Flash)?;
     let whole = data.len() & !3;
     if whole > 0 {
         flash
