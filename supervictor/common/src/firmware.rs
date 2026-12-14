@@ -18,7 +18,9 @@ pub const MAGIC: u8 = 0xE9;
 /// Length of the SHA-256 digest appended to a hashed image.
 pub const DIGEST_LEN: usize = 32;
 /// Size of each OTA app slot in `supervictor/edge/partitions.csv`
-/// (`ota_0` / `ota_1`): the largest image a device can install.
+/// (`ota_0` / `ota_1`): the largest image the fleet accepts. The
+/// ESP32-P4 table (`partitions-p4.csv`) has larger slots; the ceiling
+/// stays the smallest slot in the fleet until an image needs more.
 pub const SLOT_SIZE: u32 = 0x1F_0000;
 /// Most segments an image may declare (esptool's limit).
 pub const MAX_SEGMENTS: u8 = 16;
@@ -32,11 +34,21 @@ pub enum ChipId {
     Esp32C3,
     /// ESP32-S3 (Xtensa LX7; the XIAO ESP32S3 Sense).
     Esp32S3,
+    /// ESP32-P4 (RISC-V, no radio; the Waveshare ESP32-P4-ETH).
+    Esp32P4,
+    /// ESP32-S31 (RISC-V; the Helmsman node-s31-poe board).
+    Esp32S31,
 }
 
 impl ChipId {
     /// Every chip the fleet runs.
-    pub const ALL: [ChipId; 3] = [ChipId::Esp32, ChipId::Esp32C3, ChipId::Esp32S3];
+    pub const ALL: [ChipId; 5] = [
+        ChipId::Esp32,
+        ChipId::Esp32C3,
+        ChipId::Esp32S3,
+        ChipId::Esp32P4,
+        ChipId::Esp32S31,
+    ];
 
     /// Wire value in the image header (`esp_chip_id_t`).
     pub const fn raw(self) -> u16 {
@@ -44,6 +56,9 @@ impl ChipId {
             ChipId::Esp32 => 0x0000,
             ChipId::Esp32C3 => 0x0005,
             ChipId::Esp32S3 => 0x0009,
+            ChipId::Esp32P4 => 0x0012,
+            // ESP-IDF esp_app_format.h, ESP_CHIP_ID_ESP32S31.
+            ChipId::Esp32S31 => 0x0020,
         }
     }
 
@@ -53,16 +68,20 @@ impl ChipId {
             0x0000 => Some(ChipId::Esp32),
             0x0005 => Some(ChipId::Esp32C3),
             0x0009 => Some(ChipId::Esp32S3),
+            0x0012 => Some(ChipId::Esp32P4),
+            0x0020 => Some(ChipId::Esp32S31),
             _ => None,
         }
     }
 
-    /// Manifest / API token (`esp32`, `esp32c3`, `esp32s3`).
+    /// Manifest / API token (`esp32`, `esp32c3`, `esp32s3`, `esp32p4`, `esp32s31`).
     pub const fn label(self) -> &'static str {
         match self {
             ChipId::Esp32 => "esp32",
             ChipId::Esp32C3 => "esp32c3",
             ChipId::Esp32S3 => "esp32s3",
+            ChipId::Esp32P4 => "esp32p4",
+            ChipId::Esp32S31 => "esp32s31",
         }
     }
 
@@ -72,6 +91,8 @@ impl ChipId {
             "esp32" => Some(ChipId::Esp32),
             "esp32c3" => Some(ChipId::Esp32C3),
             "esp32s3" => Some(ChipId::Esp32S3),
+            "esp32p4" => Some(ChipId::Esp32P4),
+            "esp32s31" => Some(ChipId::Esp32S31),
             _ => None,
         }
     }
@@ -296,6 +317,12 @@ mod tests {
         assert_eq!(
             ImageHeader::parse(&header(0x0009, 3, 1)).unwrap().chip,
             ChipId::Esp32S3
+        );
+        // The P4 (0x0012, what `espflash board-info` prints as chip id 18)
+        // joined 2026-11-23 with the Waveshare ESP32-P4-ETH boards.
+        assert_eq!(
+            ImageHeader::parse(&header(0x0012, 3, 1)).unwrap().chip,
+            ChipId::Esp32P4
         );
         assert_eq!(
             ImageHeader::parse(&header(5, 3, 0)).unwrap().chip,

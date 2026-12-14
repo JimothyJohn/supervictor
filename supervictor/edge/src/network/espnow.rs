@@ -18,7 +18,7 @@ use embassy_time::{Instant, Timer};
 use esp_hal::peripherals::WIFI;
 use esp_println::println;
 use esp_radio::esp_now::{EspNow, EspNowError, EspNowReceiver, EspNowSender, BROADCAST_ADDRESS};
-use esp_radio::wifi::{self, ControllerConfig, WifiController};
+use esp_radio::wifi::{ControllerConfig, WifiController};
 
 use crate::config::{ESPNOW_BEACON_INTERVAL, ESPNOW_CHANNEL, ESPNOW_REPORT_INTERVAL};
 
@@ -28,13 +28,11 @@ pub const BEACON_MAGIC: &str = "SVB1";
 /// Bring the radio up in station mode (no AP join), pin the channel and hand
 /// back ESP-NOW. The controller must outlive the program: dropping it
 /// deinitialises the radio under the running tasks.
-pub fn init(
-    wifi: WIFI<'static>,
-) -> Result<(WifiController<'static>, EspNow<'static>), EspNowError> {
+pub fn init(wifi: WIFI<'static>) -> Result<(WifiController<'static>, EspNow), EspNowError> {
     // ControllerConfig's default initial config is an empty station: the
     // radio starts in station mode and never tries to associate.
-    let (controller, interfaces) = wifi::new(wifi, ControllerConfig::default())?;
-    let esp_now = interfaces.esp_now;
+    let controller = WifiController::new(wifi, ControllerConfig::default())?;
+    let esp_now = controller.esp_now();
     esp_now.set_channel(ESPNOW_CHANNEL)?;
     println!("ESP-NOW version {:?}", esp_now.version());
     Ok((controller, esp_now))
@@ -43,7 +41,7 @@ pub fn init(
 /// Broadcasts `SVB1 <device> seq=<n> up=<s>` every beacon interval and prints
 /// a send/heap summary every report interval.
 #[embassy_executor::task]
-pub async fn espnow_beacon_task(mut sender: EspNowSender<'static>, device_id: &'static str) {
+pub async fn espnow_beacon_task(mut sender: EspNowSender, device_id: &'static str) {
     let mut seq: u32 = 0;
     let (mut ok, mut failed) = (0u32, 0u32);
     let mut last_report = Instant::now();
@@ -85,7 +83,7 @@ pub async fn espnow_beacon_task(mut sender: EspNowSender<'static>, device_id: &'
 
 /// Logs every ESP-NOW frame heard: counter, sender MAC, RSSI, payload.
 #[embassy_executor::task]
-pub async fn espnow_listen_task(mut receiver: EspNowReceiver<'static>) {
+pub async fn espnow_listen_task(mut receiver: EspNowReceiver) {
     let mut heard: u32 = 0;
     loop {
         let frame = receiver.receive_async().await;

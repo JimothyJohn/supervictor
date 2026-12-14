@@ -1,0 +1,16 @@
+# OTA layout for the ESP32-P4 boards (docs/OTA.md). Same shape and same
+# first three partitions as partitions.csv, so the settings record and
+# otadata sit where every other board has them; the A/B app slots are
+# 0x7F0000 (7.94 MB) each instead of 1.94 MB. The table ends at exactly
+# 16 MB: the bench has P4 boards with 16 MB and with 32 MB flash, and one
+# table serves both. On a 32 MB board the upper half is unallocated and a
+# data partition can be added there later without moving anything below.
+# The fleet's image ceiling (SLOT_SIZE in supervictor-common::firmware) is
+# still the 4 MB boards' slot; these slots only have to be at least that.
+# Pass this file to espflash (-T): scripts/flash.sh does for board-p4-eth.
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     0x9000,   0x6000
+otadata,    data, ota,     0xf000,   0x2000
+phy_init,   data, phy,     0x11000,  0x1000
+ota_0,      app,  ota_0,   0x20000,  0x7F0000
+ota_1,      app,  ota_1,   0x810000, 0x7F0000

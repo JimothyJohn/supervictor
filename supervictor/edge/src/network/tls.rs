@@ -112,7 +112,7 @@ pub fn load_certificates(server_name: &CStr) -> ClientSessionConfig<'_> {
 
     ClientSessionConfig {
         ca_chain,
-        creds,
+        authentication: creds.map(Into::into),
         server_name: Some(server_name),
         min_version: match option_env!("TLS_VERSION") {
             Some("1.3") => TlsVersion::Tls1_3,
@@ -121,3 +121,51 @@ pub fn load_certificates(server_name: &CStr) -> ClientSessionConfig<'_> {
         ..ClientSessionConfig::new()
     }
 }
+
+/// The ESP32-P4's hardware RNG, presented to mbedtls as its random source.
+///
+/// **Not yet a true random number generator.** esp-hal 1.2 has no `Trng`
+/// for the P4 (`rng.trng_supported = false`): nothing here turns on the
+/// SAR-ADC entropy source that ESP-IDF's `bootloader_random_enable()` does
+/// and that Espressif names as the condition for true random output on
+/// this chip. Until that routine is ported and proven on a board, a P4
+/// build is for the bench and staging, not for production
+/// (docs/OTA.md, "ESP32-P4"). The wrapper exists so that gap has one name
+/// to grep for.
+#[cfg(feature = "chip-esp32p4")]
+pub struct UnseededHardwareRng(esp_hal::rng::Rng);
+
+#[cfg(feature = "chip-esp32p4")]
+impl UnseededHardwareRng {
+    /// Wrap the hardware RNG.
+    pub fn new() -> Self {
+        Self(esp_hal::rng::Rng::new())
+    }
+}
+
+#[cfg(feature = "chip-esp32p4")]
+impl Default for UnseededHardwareRng {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(feature = "chip-esp32p4")]
+impl rand_core::TryRng for UnseededHardwareRng {
+    type Error = core::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok(self.0.random())
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        let mut bytes = [0; 8];
+        self.0.read(&mut bytes);
+        Ok(u64::from_le_bytes(bytes))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        self.0.read(dst);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "chip-esp32p4")]
+impl rand_core::TryCryptoRng for UnseededHardwareRng {}

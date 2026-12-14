@@ -114,6 +114,61 @@ serverless stages that would have needed an S3 store were retired
   treat `espflash reset` as a power cut in any test design; the revert test
   passes only on a *new* uplink of the old version.
 
+## ESP32-P4 boards (2026-11-24)
+
+Waveshare ESP32-P4-ETH class boards (P4 rev 3.2, IP101GRI PHY; the bench
+has them with 16 MB and with 32 MB flash) build with
+`--features board-p4-eth --target riscv32imafc-unknown-none-elf` and take
+`supervictor/edge/partitions-p4.csv`: the same layout with two 0x7F0000
+(7.94 MB) slots, ending at exactly 16 MB so one table fits both flash
+sizes. `scripts/flash.sh <device> staging` picks the target, the table and
+the RISC-V GCC from the device's `board-p4-eth` inventory row;
+`ota::partitions_tests` pins the table like the 4 MB one.
+
+- **Image ceiling unchanged.** `SLOT_SIZE` (1.94 MB) is still what the
+  endpoint and the device accept; the larger P4 slots are headroom until
+  an image needs it, and raising it means a per-chip ceiling in
+  `supervictor-common::firmware`.
+- **The endpoint must know the chip.** `ChipId::Esp32P4` (0x0012) ships
+  with this change; an endpoint built before it answers a P4 upload with
+  422. P4 OTA works on a box only after that box runs a release that
+  includes it.
+- **Not for production yet: no true RNG.** esp-hal 1.2 has no `Trng` for
+  the P4, so TLS runs on the hardware RNG without the SAR-ADC entropy
+  source Espressif names as the condition for true random output
+  (`network::tls::UnseededHardwareRng`; the boot console says so). Port
+  ESP-IDF's `bootloader_random_enable()` for the P4 before any P4 leaves
+  staging.
+- **Transmit checksums are computed in software.** With esp-hal 1.2.2's
+  hardware insertion, frames over roughly 250 bytes that need a TCP or
+  ICMP checksum never reached their peer (`network::ethernet_p4::EthDriver`).
+- **Proven on the bench:** boot from the table, settings record, OTA slots
+  ready, link, DHCP, mTLS uplinks to staging (`p4-rack-01`). **Not yet:**
+  an OTA end to end, a rollback, a soak.
+
+## ESP32-S31 boards (2026-12-13)
+
+Helmsman's node-s31-poe (ESP32-S31-WROOM-3, 16 MB flash, IP101GRI over
+RMII) builds with `--features board-s31-poe --target
+riscv32imafc-unknown-none-elf` and takes the P4's table
+(`partitions-p4.csv`). `scripts/flash.sh` and `scripts/ota-push.sh` pick
+the target, the table, the RISC-V GCC and `--chip esp32s31` from a
+`board-s31-poe` inventory row.
+
+- **Nothing here has run.** No S31 board exists yet. The image builds and
+  links, and `espflash save-image --chip esp32s31` writes an app image
+  whose header carries chip id 0x0020. Boot, link, DHCP, TLS, settings and
+  OTA are all unproven on this chip.
+- **The endpoint must know the chip.** `ChipId::Esp32S31` (0x0020) ships
+  with this change; as with the P4, an older endpoint answers an S31
+  upload with 422.
+- **It moved the whole fleet's crates.** The S31's Ethernet exists only
+  from esp-hal 1.3, and that line replaced the flash driver: a write no
+  longer erases, so every sector written by OTA and by the settings record
+  now goes through `ota::device::write_sector` (erase, then write, on
+  every chip). The classic boards need an OTA and a settings write on the
+  rack before an image from this line goes to production.
+
 ## The model: pull, never push
 
 There is no "flash a device at IP X." Devices are DHCP/NAT'd, run no

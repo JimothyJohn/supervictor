@@ -32,6 +32,64 @@ pub trait Slot {
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
 }
 
+/// NOR flash as the chip's driver presents it since esp-hal 1.3: programming
+/// only clears bits and takes whole 4-byte words at a word-aligned offset,
+/// and nothing erases unless asked.
+pub trait RawFlash {
+    /// Backend error.
+    type Error: core::fmt::Debug;
+    /// Set `from..to` (both sector aligned) to 0xFF.
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error>;
+    /// Program `data` (a whole number of words) at the word-aligned `offset`.
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
+}
+
+/// Why [`write_sector`] refused or failed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SectorError<E> {
+    /// `offset` is not sector aligned, or `data` is longer than a sector.
+    /// Nothing was erased or written.
+    Misuse,
+    /// The flash refused the erase or the program.
+    Flash(E),
+}
+
+/// Erase the sector at `offset`, then program `data` at its start.
+///
+/// Every flash write of the firmware goes through here: the installer's
+/// sectors and the settings record's slots. `offset` must be sector aligned
+/// and `data` at most one sector. A tail that does not fill a word is
+/// padded with 0xFF, the erased value; the rest of the sector is left
+/// erased.
+pub fn write_sector<F: RawFlash>(
+    flash: &mut F,
+    offset: u32,
+    data: &[u8],
+) -> Result<(), SectorError<F::Error>> {
+    let end = offset.checked_add(SECTOR as u32);
+    let (true, Some(end)) = (
+        offset.is_multiple_of(SECTOR as u32) && data.len() <= SECTOR,
+        end,
+    ) else {
+        return Err(SectorError::Misuse);
+    };
+    flash.erase(offset, end).map_err(SectorError::Flash)?;
+    let whole = data.len() & !3;
+    if whole > 0 {
+        flash
+            .program(offset, &data[..whole])
+            .map_err(SectorError::Flash)?;
+    }
+    if whole < data.len() {
+        let mut word = [0xFF_u8; 4];
+        word[..data.len() - whole].copy_from_slice(&data[whole..]);
+        flash
+            .program(offset + whole as u32, &word)
+            .map_err(SectorError::Flash)?;
+    }
+    Ok(())
+}
+
 /// Why an install failed. `Slot` wraps the backend's error.
 #[derive(Debug, PartialEq, Eq)]
 pub enum InstallError<E> {

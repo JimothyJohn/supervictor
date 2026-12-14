@@ -46,6 +46,16 @@ pub const HEAP_SIZE: usize = 144 * 1024;
 /// more room than the classic ESP32's tight layout; PSRAM is not used.
 #[cfg(feature = "chip-esp32s3")]
 pub const HEAP_SIZE: usize = 144 * 1024;
+/// Total heap allocation in bytes for the ESP32-P4 allocator. The P4 has
+/// 768 KB of internal HP RAM; this is the figure the C3 and S3 run TLS in,
+/// not a measured P4 optimum. The 32 MB PSRAM is not used.
+#[cfg(feature = "chip-esp32p4")]
+pub const HEAP_SIZE: usize = 144 * 1024;
+/// Total heap allocation in bytes for the ESP32-S31 allocator: the figure
+/// the C3, S3 and P4 run TLS in, not a measured S31 optimum. The module's
+/// 16 MB PSRAM is not used.
+#[cfg(feature = "chip-esp32s31")]
+pub const HEAP_SIZE: usize = 144 * 1024;
 
 // --- Network Timing ---
 /// Interval between network stack readiness checks.

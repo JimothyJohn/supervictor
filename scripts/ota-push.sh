@@ -75,6 +75,8 @@ fi
 case "$FEATURES" in
 *chip-esp32c3*) RTARGET=riscv32imc-unknown-none-elf; CHIP=esp32c3 ;;
 *chip-esp32s3*) RTARGET=xtensa-esp32s3-none-elf;     CHIP=esp32s3 ;;
+*board-p4-eth*) RTARGET=riscv32imafc-unknown-none-elf; CHIP=esp32p4 ;;
+*board-s31-poe*) RTARGET=riscv32imafc-unknown-none-elf; CHIP=esp32s31 ;;
 *)              RTARGET=xtensa-esp32-none-elf;       CHIP=esp32 ;;
 esac
 
@@ -88,6 +90,7 @@ if [ -f "$HOME/export-esp.sh" ]; then
     # shellcheck source=/dev/null
     . "$HOME/export-esp.sh" >/dev/null 2>&1 || true
 fi
+case "$CHIP" in esp32p4|esp32s31) need_riscv_gcc ;; esac
 
 BASE="https://$VIA_HOST"
 [ "$VIA" = "$TARGET_ENV" ] || log "image for $TARGET_HOST, served and activated via $VIA_HOST"

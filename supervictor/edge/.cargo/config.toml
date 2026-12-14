@@ -16,6 +16,15 @@ runner = "espflash flash --monitor --partition-table partitions.csv"
 [target.xtensa-esp32s3-none-elf]
 runner = "espflash flash --monitor --partition-table partitions.csv"
 
+# ESP32-P4 (Waveshare ESP32-P4-ETH): --features board-p4-eth
+#   --target riscv32imafc-unknown-none-elf. 16 or 32 MB flash, its own A/B table
+#   with 7.94 MB slots (partitions-p4.csv).
+# ESP32-S31 (Helmsman node-s31-poe): --features board-s31-poe, the same
+#   target, GCC and table (16 MB flash). `cargo run` here would call espflash
+#   without --chip; scripts/flash.sh passes it.
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --monitor --partition-table partitions-p4.csv"
+
 # The esp toolchain ships prebuilt std only for the host; xtensa targets are
 # built from the bundled rust-src. ([unstable] works because the esp channel
 # cargo is nightly-enabled.)
@@ -25,6 +34,12 @@ build-std = ["alloc", "core"]
 [env]
 ESP_LOG="warn"
 DEVICE_NAME = "factory-01"
+# ESP32-P4: mbedtls-rs-sys compiles its C sources for this target (no
+# prebuilt library). Its build passes -mabi=ilp32f, then the cc crate's
+# default for the target appends -mabi=ilp32 and wins, and the soft-float
+# objects cannot link against Rust's ilp32f ones ("different floating-point
+# ABI"). Target-scoped CFLAGS come last, so this restores the hard-float ABI.
+CFLAGS_riscv32imafc_unknown_none_elf = "-mabi=ilp32f"
 
 [build]
 target = "xtensa-esp32-none-elf"

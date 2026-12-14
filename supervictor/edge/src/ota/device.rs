@@ -10,19 +10,17 @@
 use embassy_net::tcp::TcpSocket;
 use embassy_net::Stack;
 use embassy_time::{with_timeout, Duration, Instant};
-use embedded_storage::{ReadStorage, Storage};
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{
-    self, AppPartitionSubType, FlashRegion, PARTITION_TABLE_MAX_LEN,
+    self, AppPartitionSubType, AutoFlashRegion, FlashStorage, PARTITION_TABLE_MAX_LEN,
 };
 use esp_println::println;
-use esp_storage::FlashStorage;
 use mbedtls_rs::{Session, SessionConfig, TlsReference};
 use supervictor_common::firmware::{ChipId, Version};
 
 use super::http::{self, HeadError, MAX_HEAD_LEN};
-use super::install::{InstallError, Installer, Slot, SECTOR};
+use super::install::{InstallError, Installer, RawFlash, SectorError, Slot, SECTOR};
 use super::manifest::{self, Manifest, ManifestError};
 use super::policy::{self, BootDecision, State};
 use crate::app::tasks::API_PATH;
@@ -40,6 +38,12 @@ pub const THIS_CHIP: ChipId = ChipId::Esp32C3;
 /// Chip this build runs on; a manifest for anything else is refused.
 #[cfg(feature = "chip-esp32s3")]
 pub const THIS_CHIP: ChipId = ChipId::Esp32S3;
+/// Chip this build runs on; a manifest for anything else is refused.
+#[cfg(feature = "chip-esp32p4")]
+pub const THIS_CHIP: ChipId = ChipId::Esp32P4;
+/// Chip this build runs on; a manifest for anything else is refused.
+#[cfg(feature = "chip-esp32s31")]
+pub const THIS_CHIP: ChipId = ChipId::Esp32S31;
 
 /// Per-read timeout while streaming the image.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -102,16 +106,40 @@ impl From<InstallError<partitions::Error>> for OtaError {
     }
 }
 
-impl Slot for FlashRegion<'_, FlashStorage<'static>> {
+impl RawFlash for AutoFlashRegion<'_, '_> {
+    type Error = partitions::Error;
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
+        AutoFlashRegion::erase(self, from, to)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
+        AutoFlashRegion::write(self, offset, data)
+    }
+}
+
+/// [`install::write_sector`](super::install::write_sector) on a partition:
+/// the flash driver programs and nothing else since esp-bootloader-esp-idf
+/// 0.7 (the esp-storage driver before it erased on its own).
+pub fn write_sector(
+    region: &mut AutoFlashRegion<'_, '_>,
+    offset: u32,
+    data: &[u8],
+) -> Result<(), partitions::Error> {
+    super::install::write_sector(region, offset, data).map_err(|e| match e {
+        SectorError::Misuse => partitions::Error::NotAligned,
+        SectorError::Flash(e) => e,
+    })
+}
+
+impl Slot for AutoFlashRegion<'_, 'static> {
     type Error = partitions::Error;
     fn capacity(&self) -> u32 {
         self.partition_size() as u32
     }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
-        Storage::write(self, offset, data)
+        write_sector(self, offset, data)
     }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
-        ReadStorage::read(self, offset, buf)
+        AutoFlashRegion::read(self, offset, buf)
     }
 }
 
@@ -148,18 +176,18 @@ pub struct Ota {
 }
 
 impl Ota {
-    /// Take the flash peripheral. `None` (with a console line) when the
+    /// Take the flash driver. `None` (with a console line) when the
     /// partition table has no OTA slots — a board still on the factory
     /// layout keeps uplinking, it just cannot update until its one more
     /// USB flash.
     pub fn new(
-        flash: esp_hal::peripherals::FLASH<'static>,
+        flash: FlashStorage<'static>,
         pt_buf: &'static mut [u8; PARTITION_TABLE_MAX_LEN],
         sector: &'static mut [u8; SECTOR],
         settings: &'static Settings,
     ) -> Option<Ota> {
         let mut me = Ota {
-            flash: FlashStorage::new(flash),
+            flash,
             pt_buf,
             sector,
             confirming: false,
@@ -176,8 +204,9 @@ impl Ota {
             }
             Err(e) => {
                 println!(
-                    "OTA: unavailable ({:?}) — factory partition table; reflash over USB with partitions.csv",
-                    e
+                    "OTA: unavailable ({:?}, flash driver sees {} bytes) — factory partition table? reflash over USB with the A/B table",
+                    e,
+                    me.flash.capacity()
                 );
                 None
             }
