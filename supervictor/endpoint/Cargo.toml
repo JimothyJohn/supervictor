@@ -28,7 +28,7 @@ rusqlite = { version = "0.44", features = ["bundled"], optional = true }
 # is already in tree via serde derive. futures-core: trait-only crate (Stream
 # for the SSE adapter and the stalled firmware body), already in tree via
 # hyper/tokio ecosystem.
-maud = { version = "0.27", features = ["axum"], optional = true }
+maud = { version = "0.28", features = ["axum"], optional = true }
 futures-core = "0.3"
 aws-sdk-dynamodb = { version = "1", optional = true }
 aws-config = { version = "1", optional = true }
