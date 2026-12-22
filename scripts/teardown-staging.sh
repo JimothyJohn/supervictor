@@ -6,7 +6,9 @@
 #
 # Deletes the CloudFormation stack and waits. The instance goes with it, and
 # so does its SQLite file, Let's Encrypt cert and installed binary — there is
-# no backup step here. For prod the stack name must be repeated in CONFIRM.
+# no backup step here: snapshot the stopped root volume first, tagged
+# Project=supervictor and Stage=<stage>, and box-restore.sh can bring it back.
+# For prod the stack name must be repeated in CONFIRM.
 # The AMI pin at /supervictor/<stage>/ami-id is left in place (harmless, and
 # a rebuild wants the same AMI).
 # shellcheck source=scripts/_lib.sh
