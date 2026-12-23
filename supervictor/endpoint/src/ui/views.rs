@@ -1,5 +1,5 @@
-//! maud templates — pure functions from data to `Markup`. All interpolated
-//! values are auto-escaped by maud; `PreEscaped` is used only for the static
+//! maud templates — pure functions from data to `Html`. All interpolated
+//! values are auto-escaped by maud; `Html::from_already_escaped*` is used only for the static
 //! script constants below, which contain no user data (page data reaches
 //! them through escaped `data-*` attributes).
 //!
@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use maud::{html, Markup, PreEscaped, DOCTYPE};
+use maud::{html, Html, DOCTYPE};
 
 use crate::fleet::FleetSummary;
 pub use crate::fleet::{PowerState, Staleness};
@@ -717,7 +717,7 @@ pub enum Nav {
     History,
 }
 
-fn layout(nav: Nav, title: &str, subject: &str, mode: PageMode, body: Markup) -> Markup {
+fn layout(nav: Nav, title: &str, subject: &str, mode: PageMode, body: Html) -> Html {
     let refresh = match mode {
         PageMode::Timed(secs) => Some(secs),
         PageMode::Rows | PageMode::Live => None,
@@ -734,7 +734,7 @@ fn layout(nav: Nav, title: &str, subject: &str, mode: PageMode, body: Markup) ->
                 meta name="theme-color" content="#e9e7e2" media="(prefers-color-scheme: light)";
                 title { (title) " — supervictor fleet" }
                 link rel="stylesheet" href=(assets::stylesheet_href());
-                script { "window.svThemes=" (PreEscaped(themes::ids_json())) ";" (PreEscaped(THEME_SCRIPT)) }
+                script { "window.svThemes=" (Html::from_already_escaped(themes::ids_json())) ";" (Html::from_already_escaped_const(THEME_SCRIPT)) }
             }
             body data-refresh=[refresh] data-live=[live] {
                 header {
@@ -764,8 +764,8 @@ fn layout(nav: Nav, title: &str, subject: &str, mode: PageMode, body: Markup) ->
                     }
                 }
                 (theme_picker())
-                script { (PreEscaped(LIVE_SCRIPT)) }
-                script { (PreEscaped(CHART_SCRIPT)) }
+                script { (Html::from_already_escaped_const(LIVE_SCRIPT)) }
+                script { (Html::from_already_escaped_const(CHART_SCRIPT)) }
             }
         }
     }
@@ -776,7 +776,7 @@ fn layout(nav: Nav, title: &str, subject: &str, mode: PageMode, body: Markup) ->
 /// world's preview colours inline. No `<form>` on purpose — the live page
 /// pauses re-renders while a form has focus, and the demo's form guard
 /// would swallow a `method="dialog"` submit.
-fn theme_picker() -> Markup {
+fn theme_picker() -> Html {
     html! {
         dialog #theme-picker aria-labelledby="theme-picker-title" {
             div .picker {
@@ -971,7 +971,7 @@ pub fn ago(last: Option<&str>, now_unix: u64) -> String {
     }
 }
 
-fn verdict_block(v: &Verdict) -> Markup {
+fn verdict_block(v: &Verdict) -> Html {
     html! {
         section .verdict.(v.class) aria-label="fleet verdict" {
             span .verdict-head { (v.head) }
@@ -986,7 +986,7 @@ fn verdict_block(v: &Verdict) -> Markup {
 /// ARIA range are in real units. `extra` is a second class (`hero-meter` /
 /// `mini`) for the glance; the bank's meters carry none so the live script
 /// finds them all by `.meter`.
-fn meter(d: &live::LiveDevice, i: usize, r: &live::RegisterInfo, extra: &str) -> Markup {
+fn meter(d: &live::LiveDevice, i: usize, r: &live::RegisterInfo, extra: &str) -> Html {
     let level = d.latest().map(|s| s.l[i]).unwrap_or(0);
     let value = METRICS[i].dequantize(level).map(f64::from);
     let text = value.map(charts::fmt_value);
@@ -1006,7 +1006,7 @@ fn meter(d: &live::LiveDevice, i: usize, r: &live::RegisterInfo, extra: &str) ->
 }
 
 /// Window preset row. `base` is the page path; the current preset is marked.
-fn window_filters(base: &str, current: Window) -> Markup {
+fn window_filters(base: &str, current: Window) -> Html {
     html! {
         nav .filters aria-label="time window" {
             span .filters-label { "window" }
@@ -1061,7 +1061,7 @@ pub fn history_href<'a>(window: Window, devices: impl Iterator<Item = &'a str>) 
 /// One chip per registered device: its key, its name, and a link that
 /// toggles it in or out of the selection. Selected chips are highlighted in
 /// the device's own colour (`--c`).
-fn device_chips(history: &History, window: Window, selection: &Selection<'_>) -> Markup {
+fn device_chips(history: &History, window: Window, selection: &Selection<'_>) -> Html {
     html! {
         nav .devices aria-label="devices to plot" {
             span .filters-label { "devices" }
@@ -1093,7 +1093,7 @@ pub fn history_page(
     window: Window,
     subject: &str,
     selection: &Selection<'_>,
-) -> Markup {
+) -> Html {
     let times: Vec<u64> = history.timeline.iter().map(|p| p.t).collect();
     let uplinks: usize = history.devices.iter().map(|d| d.uplinks).sum();
     // The plotted devices, in fleet order, each with its column index.
@@ -1201,7 +1201,7 @@ pub const LIVE_DEFAULT_SPAN: u64 = 60;
 /// newest sample: the bar is level/255, the text is the value in the
 /// column's unit; the raw level is never shown) and one scrolling strip per
 /// register.
-pub fn live_page(snapshot: &live::Snapshot, subject: &str) -> Markup {
+pub fn live_page(snapshot: &live::Snapshot, subject: &str) -> Html {
     let data = serde_json::to_string(snapshot).unwrap_or_else(|_| "{}".into());
     let samples: usize = snapshot.devices.iter().map(|d| d.samples.len()).sum();
     layout(
@@ -1293,7 +1293,7 @@ pub fn live_page(snapshot: &live::Snapshot, subject: &str) -> Markup {
                         }
                     }
                 }
-                script { (PreEscaped(LIVE_PAGE_SCRIPT)) }
+                script { (Html::from_already_escaped_const(LIVE_PAGE_SCRIPT)) }
             }
         },
     )
@@ -1327,7 +1327,7 @@ pub struct DeviceHistory<'a> {
 
 /// `GET /ui` — fleet table plus the register form; on a phone, the verdict
 /// and one tappable row per device. `now_unix` dates the glance's "ago".
-pub fn fleet_page(rows: &[FleetRow], csrf: &str, subject: &str, now_unix: u64) -> Markup {
+pub fn fleet_page(rows: &[FleetRow], csrf: &str, subject: &str, now_unix: u64) -> Html {
     layout(
         Nav::Fleet,
         "fleet",
@@ -1419,7 +1419,7 @@ pub fn device_page(
     csrf: &str,
     subject: &str,
     now_unix: u64,
-) -> Markup {
+) -> Html {
     let times: Vec<u64> = history.series.points.iter().map(|p| p.t).collect();
     let columns: Vec<Vec<Option<f64>>> = (0..METRICS.len())
         .map(|m| history.series.points.iter().map(|p| p.values[m]).collect())
@@ -1539,7 +1539,7 @@ pub fn device_page(
 /// box is prefilled with the stored value (empty when the fleet default /
 /// the last reading alone / the firmware default applies); submitting a
 /// box empty clears that part. All three are submitted together.
-fn threshold_form(device: &DeviceRecord, history: &DeviceHistory<'_>, csrf: &str) -> Markup {
+fn threshold_form(device: &DeviceRecord, history: &DeviceHistory<'_>, csrf: &str) -> Html {
     let own = device.power_threshold_ma.map(|t| t.to_string());
     let own_min_on = device.min_on_s.map(|m| m.to_string());
     let own_interval = device.uplink_interval_s.map(|i| i.to_string());
@@ -1583,7 +1583,7 @@ fn threshold_form(device: &DeviceRecord, history: &DeviceHistory<'_>, csrf: &str
 /// Pick how the device is drawn: one of the eight palette slots or a custom
 /// colour, a line pattern, a point marker. The current resolved style is
 /// preselected; "fleet order" clears the stored colour.
-fn style_form(device: &DeviceRecord, style: &Resolved, csrf: &str) -> Markup {
+fn style_form(device: &DeviceRecord, style: &Resolved, csrf: &str) -> Html {
     let stored = device.style.color.as_deref().and_then(Color::parse);
     let custom = style.color.custom_hex();
     html! {
@@ -1628,7 +1628,7 @@ fn style_form(device: &DeviceRecord, style: &Resolved, csrf: &str) -> Markup {
     }
 }
 
-fn status_form(device: &DeviceRecord, csrf: &str) -> Markup {
+fn status_form(device: &DeviceRecord, csrf: &str) -> Html {
     let (next, verb) = if device.status == status::ACTIVE {
         (status::INACTIVE, "revoke")
     } else {
