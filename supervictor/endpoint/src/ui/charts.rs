@@ -1,5 +1,5 @@
 //! Inline-SVG charts for the history views — pure functions from bucketed
-//! data to `Markup`, no charting dependency, no client-side rendering.
+//! data to `Html`, no charting dependency, no client-side rendering.
 //!
 //! Conventions (shared with `style.css` and the hover script in
 //! `views.rs`): one y axis per chart, hairline grid, 2 px lines, ≥ 8 px end
@@ -10,7 +10,7 @@
 //! series, a legend whenever there are two or more, and a collapsed table
 //! twin under every chart so no value is reachable by hover alone.
 
-use maud::{html, Markup};
+use maud::{html, Html};
 
 use crate::history::{PowerPoint, TimelinePoint, Window};
 use crate::style::{Marker, Resolved};
@@ -134,7 +134,7 @@ fn inline_color(style: &Resolved) -> Option<String> {
 
 /// The per-point glyph for `marker` centred on (`cx`, `cy`); nothing for
 /// [`Marker::None`].
-pub fn glyph(marker: Marker, cx: f64, cy: f64, r: f64, style: &Resolved) -> Markup {
+pub fn glyph(marker: Marker, cx: f64, cy: f64, r: f64, style: &Resolved) -> Html {
     let class = style.color.class();
     let inline = inline_color(style);
     html! {
@@ -153,7 +153,7 @@ pub fn glyph(marker: Marker, cx: f64, cy: f64, r: f64, style: &Resolved) -> Mark
 /// Legend / chip / table key for a style: a short line sample with its
 /// dash pattern and marker, in its colour. Replaces a flat colour square so
 /// two devices sharing a colour are told apart in the key too.
-pub fn key(style: &Resolved) -> Markup {
+pub fn key(style: &Resolved) -> Html {
     let class = style.color.class();
     let inline = inline_color(style);
     html! {
@@ -318,7 +318,7 @@ pub fn line_chart(
     series: &[Series<'_>],
     window: Window,
     reference: Option<Reference<'_>>,
-) -> Markup {
+) -> Html {
     line_chart_in(
         Frame::WIDE,
         chart_id,
@@ -342,7 +342,7 @@ pub fn line_chart_in(
     series: &[Series<'_>],
     window: Window,
     reference: Option<Reference<'_>>,
-) -> Markup {
+) -> Html {
     let Frame {
         w, h, mt, mb, ml, ..
     } = frame;
@@ -489,7 +489,7 @@ pub fn line_chart_in(
     }
 }
 
-fn table_twin(unit: &str, times: &[u64], series: &[Series<'_>]) -> Markup {
+fn table_twin(unit: &str, times: &[u64], series: &[Series<'_>]) -> Html {
     html! {
         details .table-view {
             summary { "table" }
@@ -519,7 +519,7 @@ fn table_twin(unit: &str, times: &[u64], series: &[Series<'_>]) -> Markup {
 
 /// Stacked columns of active-device staleness per bucket: fresh at the
 /// baseline, then stale, dark, never — status colours, 2 px surface gaps.
-pub fn status_chart(chart_id: &str, timeline: &[TimelinePoint], window: Window) -> Markup {
+pub fn status_chart(chart_id: &str, timeline: &[TimelinePoint], window: Window) -> Html {
     status_chart_in(Frame::WIDE, chart_id, timeline, window)
 }
 
@@ -529,7 +529,7 @@ pub fn status_chart_in(
     chart_id: &str,
     timeline: &[TimelinePoint],
     window: Window,
-) -> Markup {
+) -> Html {
     let times: Vec<u64> = timeline.iter().map(|p| p.t).collect();
     let seg = |label: &'static str, f: fn(&TimelinePoint) -> usize| Segment {
         label,
@@ -560,7 +560,7 @@ pub fn power_chart(
     points: &[PowerPoint],
     threshold_ma: i64,
     window: Window,
-) -> Markup {
+) -> Html {
     power_chart_in(Frame::WIDE, chart_id, points, threshold_ma, window)
 }
 
@@ -571,7 +571,7 @@ pub fn power_chart_in(
     points: &[PowerPoint],
     threshold_ma: i64,
     window: Window,
-) -> Markup {
+) -> Html {
     let times: Vec<u64> = points.iter().map(|p| p.t).collect();
     let note = format!("on = current ≥ {threshold_ma} mA");
     let seg = |label: &'static str, f: fn(&PowerPoint) -> usize| Segment {
@@ -607,7 +607,7 @@ pub fn stacked_chart(
     times: &[u64],
     segments: &[Segment<'_>],
     window: Window,
-) -> Markup {
+) -> Html {
     stacked_chart_in(
         Frame::WIDE,
         chart_id,
@@ -631,7 +631,7 @@ pub fn stacked_chart_in(
     times: &[u64],
     segments: &[Segment<'_>],
     window: Window,
-) -> Markup {
+) -> Html {
     let Frame {
         w,
         h,
@@ -731,7 +731,7 @@ pub fn stacked_chart_in(
 }
 
 /// Headline number with a label and a one-line note.
-pub fn stat_tile(label: &str, value: &str, note: &str, class: &str) -> Markup {
+pub fn stat_tile(label: &str, value: &str, note: &str, class: &str) -> Html {
     html! {
         div .tile.(class) {
             span .tile-label { (label) }
