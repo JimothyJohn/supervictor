@@ -26,7 +26,12 @@ fn connector_trusting(ca_cert: &CertificateDer<'static>) -> TlsConnector {
     ensure_crypto_provider();
     let mut root_store = rustls::RootCertStore::empty();
     root_store.add(ca_cert.clone()).unwrap();
-    let config = rustls::ClientConfig::builder()
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_root_certificates(root_store)
         .with_no_client_auth();
     TlsConnector::from(Arc::new(config))
@@ -43,7 +48,12 @@ fn bind_tls_server(
     std_listener.set_nonblocking(true).unwrap();
     let listener = TokioTcpListener::from_std(std_listener).unwrap();
 
-    let config = rustls::ServerConfig::builder()
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .unwrap();

@@ -321,7 +321,11 @@ pub fn create_connector() -> Result<TlsConnector, Box<dyn std::error::Error>> {
     let mut root_cert_store = rustls::RootCertStore::empty();
     root_cert_store.add_parsable_certificates(ca_certs);
 
-    let config = rustls::ClientConfig::builder()
+    #[allow(deprecated)]
+    // rustls 0.23.48 deprecates the ring-only provider (no PQ kx); backend unchanged.
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
         .with_root_certificates(root_cert_store)
         .with_client_auth_cert(client_certs, client_key)?;
 
